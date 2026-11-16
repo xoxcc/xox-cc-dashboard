@@ -3613,6 +3613,30 @@ function renderAgentDrill(){
   // Trend chart — inbound volume (bars) + avg talktime (line, secondary axis)
   if(charts.agentDrill){ charts.agentDrill.destroy(); charts.agentDrill=null; }
   charts.agentDrill = new Chart(document.getElementById('agentDrillChart'), {
+    plugins:[{
+      id:'adLabels',
+      afterDatasetsDraw:function(chart){
+        // Value labels: AHT above each line point, calls inside the top of each bar.
+        // Skipped for long daily ranges where the labels would overlap.
+        if(series.length>40) return;
+        var c=chart.ctx;
+        chart.data.datasets.forEach(function(ds,di){
+          var meta=chart.getDatasetMeta(di);
+          meta.data.forEach(function(el,i){
+            var v=ds.data[i]; if(v==null) return;
+            c.save(); c.textAlign='center';
+            if(ds.type==='line'){
+              c.font='bold 11px Segoe UI,sans-serif'; c.fillStyle='#2dd4bf'; c.textBaseline='bottom';
+              c.fillText(fmtT(v), el.x, el.y-8);
+            } else if(v>0){
+              c.font='11px Segoe UI,sans-serif'; c.fillStyle='#e2e8f0'; c.textBaseline='top';
+              c.fillText(Number(v).toLocaleString(), el.x, el.y+4);
+            }
+            c.restore();
+          });
+        });
+      }
+    }],
     data:{
       labels: series.map(labelsOf),
       datasets:[
@@ -5909,9 +5933,28 @@ function openSLADrilldown(agentName){
   document.getElementById('slaDrilldownTitle').innerHTML = '<i class="ti ti-category" style="color:#3b82f6;margin-right:8px;"></i>Category Breakdown';
   document.getElementById('slaDrilldownSubtitle').textContent = agentName + ' \u2014 ' + closedRows.length + ' closed case' + (closedRows.length!==1?'s':'') + ' of ' + agentRows.length + ' total';
 
+  // Summary at the top: cases created in the filtered period and how many closed within 3 days
+  var created = agentRows.length, closedN = closedRows.length;
+  var in3 = closedRows.filter(function(r){return r.days<=3;}).length;
+  function pctS(n,d){ return d>0 ? (n/d*100).toFixed(1)+'%' : '—'; }
+  var dFrom=(document.getElementById('slaDateFrom')||{}).value||'', dTo=(document.getElementById('slaDateTo')||{}).value||'';
+  var perTxt = dFrom||dTo ? (dFrom||'start')+' → '+(dTo||'latest') : 'All dates';
+  function tile(label,val,sub,col){
+    return '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 10px;">'
+      +'<div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;">'+label+'</div>'
+      +'<div style="font-size:20px;font-weight:700;color:'+col+';line-height:1.1;">'+val+'</div>'
+      +(sub?'<div style="font-size:10px;color:var(--text3);margin-top:2px;">'+sub+'</div>':'')+'</div>';
+  }
+  var summaryHtml = '<div style="font-size:10px;color:var(--text3);margin-bottom:6px;">Period: '+escapeHtml(perTxt)+'</div>'
+    + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;">'
+    + tile('Created', created.toLocaleString(), 'in selected period', '#e8ecf0')
+    + tile('Closed ≤3 days', in3.toLocaleString(), 'of '+closedN.toLocaleString()+' closed', '#34d399')
+    + tile('% closed ≤3d', pctS(in3,created), pctS(in3,closedN)+' of closed', '#34d399')
+    + '</div>';
+
   var listEl = document.getElementById('slaDrilldownList');
   if(!cats.length){
-    listEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:20px;font-size:12px;">No closed cases found for this agent.</div>';
+    listEl.innerHTML = summaryHtml + '<div style="text-align:center;color:var(--text3);padding:20px;font-size:12px;">No closed cases found for this agent.</div>';
     document.getElementById('slaDrilldownBackdrop').style.display='block';
     document.getElementById('slaDrilldownPanel').style.display='block';
     return;
@@ -5939,7 +5982,7 @@ function openSLADrilldown(agentName){
       }).join('')
     + '</tbody></table>';
 
-  listEl.innerHTML = tableHtml;
+  listEl.innerHTML = summaryHtml + tableHtml;
 
   document.getElementById('slaDrilldownBackdrop').style.display='block';
   document.getElementById('slaDrilldownPanel').style.display='block';
@@ -6465,6 +6508,7 @@ function handleCDImport(input){
       });
 
       if(statusEl) statusEl.textContent='';
+      _cdImportMode='merge';
       window._cdPendingImport = {
         rows:allRows, months:newMonths,
         quality:{ missingAgent:qcMissingAgent, duplicateIds:qcDuplicateIds, suspiciousDate:qcSuspiciousDate, skippedNoId:qcSkippedNoId, skippedNoDate:qcSkippedNoDate }
@@ -6476,10 +6520,36 @@ function handleCDImport(input){
   input.value='';
 }
 
+var _cdImportMode='merge'; // 'merge' (default) = update/add by Case ID, earlier uploads remain; 'replace' = replace whole months
+function setCDImportMode(m){ _cdImportMode=m; showCDImportPreview(); }
 function showCDImportPreview(){
   var pending = window._cdPendingImport;
   if(!pending) return;
   var newMonths = pending.months, allRows = pending.rows;
+
+  // Mode selector + per-case stats (new / updated / unchanged) for Merge mode
+  var existingById={}; cdData.forEach(function(r){ existingById[r.id]=r; });
+  var nNew=0, nChanged=0, nSame=0;
+  var seenIds={};
+  allRows.forEach(function(r){
+    if(seenIds[r.id]) return; seenIds[r.id]=true;
+    var o=existingById[r.id];
+    if(!o) nNew++;
+    else if(o.status!==r.status||o.agent!==r.agent||o.cat!==r.cat||o.channel!==r.channel||o.date!==r.date) nChanged++;
+    else nSame++;
+  });
+  var modeEl=document.getElementById('cdImportModeWrap');
+  if(modeEl){
+    var opt=function(v,title,desc){
+      var on=_cdImportMode===v;
+      return '<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid '+(on?'#34d399':'var(--border)')+';background:'+(on?'rgba(52,211,153,.08)':'var(--bg3)')+';border-radius:8px;cursor:pointer;margin-bottom:6px;">'
+        +'<input type="radio" name="cdImpMode" '+(on?'checked ':'')+'onchange="setCDImportMode(\''+v+'\')" style="margin-top:2px;">'
+        +'<span><span style="font-size:12px;font-weight:700;color:var(--text);">'+title+'</span><br><span style="font-size:11px;color:var(--text3);">'+desc+'</span></span></label>';
+    };
+    modeEl.innerHTML=
+      opt('merge','Keep earlier uploads, add today\'s (default)','Adds new cases and updates status/agent of cases already saved. Cases from earlier uploads that are not in this file stay. <b style="color:#34d399;">'+nNew.toLocaleString()+' new</b> · <b style="color:#fbbf24;">'+nChanged.toLocaleString()+' updated</b> · '+nSame.toLocaleString()+' unchanged')
+      +opt('replace','Replace whole month(s)','Removes the saved cases of every month in the file and keeps only this file. Use only for a complete month export.');
+  }
 
   var added=[], updated=[];
   newMonths.forEach(function(m){
@@ -6494,7 +6564,7 @@ function showCDImportPreview(){
   document.getElementById('cdPreviewNewCount').textContent = added.length;
   document.getElementById('cdPreviewUpdateCount').textContent = updated.length;
   var hasLower = updated.some(function(m){return m.newCount<m.oldCount;});
-  document.getElementById('cdPreviewWarning').style.display = hasLower ? 'block' : 'none';
+  document.getElementById('cdPreviewWarning').style.display = (hasLower && _cdImportMode==='replace') ? 'block' : 'none';
 
   var q = pending.quality || {};
   renderQualityChecks('cdQualityWrap', [
@@ -6515,6 +6585,13 @@ function showCDImportPreview(){
       +'<span style="color:#34d399;font-weight:600;">NEW · '+m.newCount.toLocaleString()+' cases</span></div>';
   });
   updated.forEach(function(m){
+    if(_cdImportMode==='merge'){
+      var addN=allRows.filter(function(r){return r.month===m.month && !existingById[r.id];}).length;
+      listHtml+='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;">'
+        +'<span style="color:var(--text2);">'+mLabel(m.month)+'</span>'
+        +'<span style="color:#fbbf24;font-weight:600;">'+m.oldCount.toLocaleString()+' saved → '+(m.oldCount+addN).toLocaleString()+' (+'+addN.toLocaleString()+' new)</span></div>';
+      return;
+    }
     var lower = m.newCount<m.oldCount;
     var delta = m.newCount-m.oldCount;
     listHtml+='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;">'
@@ -6523,6 +6600,7 @@ function showCDImportPreview(){
   });
   document.getElementById('cdPreviewList').innerHTML = listHtml || '<div style="padding:14px;text-align:center;color:var(--text3);font-size:12px;">No months found in file.</div>';
 
+  var ovLbl=document.getElementById('cdPreviewUpdateLabel'); if(ovLbl) ovLbl.textContent = _cdImportMode==='merge' ? 'Months touched' : 'Months to overwrite';
   document.getElementById('cdImportPreviewBackdrop').style.display='block';
   document.getElementById('cdImportPreviewBox').style.display='block';
 }
@@ -6542,9 +6620,21 @@ function confirmCDImportMerge(){
   var newMonths=pending.months, allRows=pending.rows;
   var statusEl=document.getElementById('cdImportStatus');
 
-  // Merge: remove existing months, add new
-  cdData=cdData.filter(function(r){return !newMonths.has(r.month);});
-  cdData=cdData.concat(allRows);
+  if(_cdImportMode==='replace'){
+    // Replace: remove existing months, add new
+    cdData=cdData.filter(function(r){return !newMonths.has(r.month);});
+    cdData=cdData.concat(allRows);
+  } else {
+    // Update by Case ID: overwrite matching cases, append new ones, keep the rest
+    var idx={}; cdData.forEach(function(r,i){ idx[r.id]=i; });
+    allRows.forEach(function(r){
+      if(idx[r.id]!=null){
+        var oldMonth=cdData[idx[r.id]].month;
+        cdData[idx[r.id]]=r;
+        if(oldMonth!==r.month) newMonths.add(oldMonth); // case moved month: re-save the old month too
+      } else { idx[r.id]=cdData.length; cdData.push(r); }
+    });
+  }
   buildCDFilters();
   if(statusEl){
     statusEl.textContent='✓ '+cdData.length.toLocaleString()+' cases loaded ('+newMonths.size+' months)';
@@ -9192,14 +9282,15 @@ checkSession();
     <div style="font-size:15px;font-weight:700;color:var(--text);"><i class="ti ti-database-import" style="color:#3b82f6;margin-right:8px;"></i>Preview Case Detail Import</div>
     <button onclick="closeCDImportPreview()" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:22px;">&#x2715;</button>
   </div>
-  <p style="font-size:12px;color:var(--text3);margin-bottom:14px;">Review what will change before committing. Importing is done by month — any month listed below will have its existing cases fully replaced by what's in the file.</p>
+  <p style="font-size:12px;color:var(--text3);margin-bottom:14px;">Review what will change before committing. Choose how this file is applied:</p>
+  <div id="cdImportModeWrap" style="margin-bottom:12px;"></div>
   <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
     <div style="flex:1;min-width:110px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
       <div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px;">New Months</div>
       <div id="cdPreviewNewCount" style="font-size:18px;font-weight:700;color:#34d399;">0</div>
     </div>
     <div style="flex:1;min-width:110px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
-      <div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px;">Months To Overwrite</div>
+      <div id="cdPreviewUpdateLabel" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:3px;">Months To Overwrite</div>
       <div id="cdPreviewUpdateCount" style="font-size:18px;font-weight:700;color:#fbbf24;">0</div>
     </div>
   </div>
