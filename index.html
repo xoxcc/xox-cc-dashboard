@@ -570,7 +570,7 @@ input::placeholder,textarea::placeholder{color:var(--text3);}
   <div style="background:#0f1117;border:1px solid #1e3a5f;border-radius:10px;padding:16px;margin-bottom:20px;">
     <div style="font-size:12px;font-weight:700;color:#60a5fa;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;"><i class="ti ti-info-circle" style="margin-right:6px;"></i>How to Give Dashboard Access</div>
     <div style="font-size:12px;color:#94a3b8;line-height:1.8;">
-      <div style="margin-bottom:6px;"><span style="color:#34d399;font-weight:700;">Step 1</span> — Run this SQL in <a href="https://supabase.com/dashboard/project/jrfiyliesitsgnehxqtv/sql/new" target="_blank" style="color:#60a5fa;">Supabase SQL Editor</a> to seed all staff at once:<br>
+      <div style="margin-bottom:6px;"><span style="color:#34d399;font-weight:700;">Step 1</span> — Run this SQL in <a href="https://supabase.com/dashboard/project/kqspaqsrykqydbsolcop/sql/new" target="_blank" style="color:#60a5fa;">Supabase SQL Editor</a> to seed all staff at once:<br>
       <code style="display:block;background:#161c2a;border:1px solid #2d3748;border-radius:6px;padding:8px 10px;margin-top:6px;font-size:11px;color:#fbbf24;white-space:pre-wrap;user-select:all;">INSERT INTO public.cc_users (id, email, name, role, permissions, active)
 SELECT id, email, split_part(email,'@',1), 'viewer',
   '{"kpi":true,"trend":true,"hourly":true,"sla":true,"agent_cards":true,"agent_table":true,"incidents":true}'::jsonb, true
@@ -1024,8 +1024,8 @@ ON CONFLICT (id) DO NOTHING;</code></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-const SUPABASE_URL = 'https://jrfiyliesitsgnehxqtv.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_-AOpf0GlT5MeQh5-NMZc9g_CD2xu9Ch';
+const SUPABASE_URL = 'https://kqspaqsrykqydbsolcop.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_6g7q0LGA2N60PbE3XFEaTg_wHcYwGvq';
 // SERVICE_KEY removed — never ship the service_role/secret key in client code.
 // All requests now use SUPABASE_KEY (publishable) + the signed-in user's session
 // token (SUPABASE_AUTH_TOKEN), authorized via Row Level Security policies.
@@ -4045,7 +4045,7 @@ async function confirmSetPassword(uid, email){
     +'style="flex-shrink:0;padding:6px 10px;background:#1e3a5f;color:#60a5fa;border:none;border-radius:6px;font-size:11px;cursor:pointer;font-weight:600;">Copy SQL</button>'
     +'</div>'
     +'<div style="margin-top:8px;font-size:11px;color:#64748b;">'
-    +'<a href="https://supabase.com/dashboard/project/jrfiyliesitsgnehxqtv/sql/new" target="_blank" style="color:#60a5fa;">Open Supabase SQL Editor →</a>'
+    +'<a href="https://supabase.com/dashboard/project/kqspaqsrykqydbsolcop/sql/new" target="_blank" style="color:#60a5fa;">Open Supabase SQL Editor →</a>'
     +'</div>';
 }
 
