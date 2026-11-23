@@ -5793,7 +5793,10 @@ function confirmSLAImportMerge(){
   if(pEl) pEl.textContent=sheetName+' · '+slaData.length.toLocaleString()+' CC cases · '+months[0]+' to '+months[months.length-1];
   if(statusEl) statusEl.textContent='✓ '+slaData.length.toLocaleString()+' CC cases loaded';
 
-  saveSLAToSupabase([...newMonths]);
+  saveSLAToSupabase([...newMonths]).then(function(res){
+    if(res&&res.ok===false&&statusEl){ statusEl.textContent='⚠ Loaded on screen but NOT saved to the database: '+res.error; statusEl.style.color='#f87171'; alert('Issue SLA was NOT saved to the database, so it will be gone after refresh.\n\n'+res.error); }
+    else if(res&&res.ok&&statusEl){ statusEl.textContent+=' · saved to database ✓'; }
+  });
   writeAuditLog('Issue SLA imported: '+slaData.filter(function(r){return newMonths.has(r.month);}).length.toLocaleString()+' cases');
 
   renderCaseSLA();
@@ -6357,12 +6360,15 @@ async function saveSLAToSupabase(onlyMonths){
   var rows=monthsToSave.filter(function(m){return byMonth[m];}).map(function(m){ return {month:m, data:byMonth[m]}; });
   if(!rows.length) return;
   try{
-    await fetch(SUPABASE_URL+'/rest/v1/cc_sla_data',{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/cc_sla_data',{
       method:'POST',
       headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},
       body:JSON.stringify(rows)
     });
-  }catch(e){ console.warn('SLA save failed:',e.message); }
+    if(!r.ok){ var t=await r.text().catch(function(){return '';}); console.warn('SLA save failed:',r.status,t);
+      return {ok:false,error:(r.status===401||r.status===403?'You need an admin login to save data (HTTP '+r.status+')':'HTTP '+r.status+(t?': '+t.slice(0,200):''))}; }
+    return {ok:true};
+  }catch(e){ console.warn('SLA save failed:',e.message); return {ok:false,error:(e&&e.message)||'network error'}; }
 }
 
 async function loadSLAFromSupabase(){
@@ -6639,7 +6645,9 @@ function confirmCDImportMerge(){
   if(statusEl){
     statusEl.textContent='✓ '+cdData.length.toLocaleString()+' cases loaded ('+newMonths.size+' months)';
   }
-  saveCDToSupabase([...newMonths]);
+  saveCDToSupabase([...newMonths]).then(function(res){
+    if(res&&res.ok===false){ alert('Case Detail was NOT saved to the database, so it will be gone after refresh.\n\n'+res.error); }
+  });
   writeAuditLog('Case Detail imported: '+allRows.length.toLocaleString()+' cases');
   renderCaseDetail();
 
@@ -7234,12 +7242,15 @@ async function saveCDToSupabase(onlyMonths){
   var rows=monthsToSave.filter(function(m){return byMonth[m];}).map(function(m){ return {month:m, data:byMonth[m]}; });
   if(!rows.length) return;
   try{
-    await fetch(SUPABASE_URL+'/rest/v1/cc_case_detail',{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/cc_case_detail',{
       method:'POST',
       headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},
       body:JSON.stringify(rows)
     });
-  }catch(e){ console.warn('CD save failed:',e.message); }
+    if(!r.ok){ var t=await r.text().catch(function(){return '';}); console.warn('CD save failed:',r.status,t);
+      return {ok:false,error:(r.status===401||r.status===403?'You need an admin login to save data (HTTP '+r.status+')':'HTTP '+r.status+(t?': '+t.slice(0,200):''))}; }
+    return {ok:true};
+  }catch(e){ console.warn('CD save failed:',e.message); return {ok:false,error:(e&&e.message)||'network error'}; }
 }
 
 async function loadCDFromSupabase(){
