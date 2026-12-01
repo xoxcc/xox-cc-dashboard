@@ -5039,7 +5039,7 @@ async function scRender(){
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
   var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
-    t.n++; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','cv','cr','cs','ct'].forEach(function(k){t[k]+=o[k];}); });
+    t.n++; if(o.attOn) t.attOn=true; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','cv','cr','cs','ct'].forEach(function(k){t[k]+=o[k];}); });
   var tls=Object.values(tm).map(fin).sort(function(a,b){return a.name.localeCompare(b.name);});
   var sel=document.getElementById('scTL'), pv=sel.value;
   sel.innerHTML='<option value="">All TL</option>'+tls.map(function(t){return '<option>'+escapeHtml(t.name)+'</option>';}).join(''); sel.value=pv;
