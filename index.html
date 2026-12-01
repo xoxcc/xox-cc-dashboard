@@ -5102,7 +5102,7 @@ async function scRender(){
   var agents=Object.values(ag).filter(function(o){ return floor[o.id]!=='training'||o.calls||o.sla; });
   function fin(o){
     o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:280; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
-    o.attp=o.wd?Math.max(0,(o.wd-o.mc)/o.wd):null; o.adh=o.adhN?o.adhOK/o.adhN:null;
+    o.attp=o.wd?Math.max(0,(o.wd-o.mc)/o.wd):null; o.punct=(o.wd&&o.sched>0)?Math.max(0,(o.wd-o.late)/o.wd):null; o.adh=o.adhN?o.adhOK/o.adhN:null;
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
   var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,ahtTW:0,wd:0,absn:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
@@ -5114,12 +5114,13 @@ async function scRender(){
   var T=csTargets(csMonths().filter(function(m){return m<=to.slice(0,7);}));
   function c(v,g,a){ return v==null?'var(--text3)':v>=g?'#34d399':v>=a?'#fbbf24':'#f87171'; }
   var th='padding:6px 8px;font-size:9px;text-transform:uppercase;color:var(--text3);text-align:right;white-space:nowrap;';
-  var head='<th style="'+th+'text-align:left;">Name</th>'+['Attendance','Late','MC','Adherence','Calls','AHT','Issue SLA ≤3d','Cases / Calls','CSAT Satisf.','CSAT Resp. rate'].map(function(h){return '<th style="'+th+'">'+h+'</th>';}).join('');
+  var head='<th style="'+th+'text-align:left;">Name</th>'+['Late','MC','Punctuality','Attendance','Adherence','Calls','AHT','Issue SLA ≤3d','Cases / Calls','CSAT Satisf.','CSAT Resp. rate'].map(function(h){return '<th style="'+th+'">'+h+'</th>';}).join('');
   function td(t,col,bold){ return '<td style="padding:6px 8px;text-align:right;color:'+(col||'var(--text)')+';'+(bold?'font-weight:700;':'')+'">'+t+'</td>'; }
   function pct(v){ return v==null?'—':(v*100).toFixed(1)+'%'; }
   function row(o,first){
     return '<tr style="border-bottom:1px solid var(--border);">'+first
-     +td(pct(o.attp),c(o.attp,.95,.9),1)+td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
+     +td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
+     +td(pct(o.punct),c(o.punct,.9,.9),1)+td(pct(o.attp),c(o.attp,.9,.9),1)
      +td(pct(o.adh),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':scMS(o.aht),o.aht==null?null:(o.aht<=o.ahtT?'#34d399':'#f87171'),1)
      +td(pct(o.sla3p),c(o.sla3p,.9,.9),1)+td(pct(o.cpp),c(o.cpp,.98,.98),1)
      +td(pct(o.sat),c(o.sat,T.sat,T.sat*.95),1)+td(pct(o.rr),T.resp?c(o.rr,T.resp,T.resp*.95):'var(--text)')+'</tr>';
@@ -5129,7 +5130,7 @@ async function scRender(){
     +shown.map(function(t){ return row(t,'<td style="padding:6px 8px;color:#93c5fd;font-weight:700;cursor:pointer;text-decoration:underline dotted;" data-k="'+escapeHtml(t.name)+'" onclick="document.getElementById(\'scTL\').value=this.dataset.k;scRender()">'+escapeHtml(t.name)+' <span style="color:var(--text3);font-weight:400;">('+t.n+')</span></td>'); }).join('')+'</tbody></table>';
   document.getElementById('scAgentBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
     +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
-  var notes=['Attendance = (scheduled working days − MC days) ÷ scheduled working days, e.g. 22 ÷ 24 = 91.7% — same as CC Schedule (half-day AL counts 0.5; AL, RL, PH and off days are not counted; days not yet reached are not counted; staff in training are excluded). Late = first login after the rostered start (to the minute).',
+  var notes=['Attendance = (scheduled working days − MC days) ÷ scheduled working days, e.g. 22 ÷ 24 = 91.7% — same as CC Schedule (half-day AL counts 0.5; AL, RL, PH and off days are not counted; days not yet reached are not counted; staff in training are excluded). Late = first login after the rostered start (to the minute). Punctuality = (scheduled working days − late days) ÷ scheduled working days. Pass mark for Punctuality and Attendance: 90%.',
     'Adherence = (time logged in + planned breaks/tasks) ÷ scheduled shift time, calculated per day exactly as the CC Schedule Adherence page does (uses the break plan, tasks, OT and the data captured so far). Days on MC/leave are not counted.',
     'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 4:40 (≤ 5:00 for new starters in their first 3 months on the floor; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
@@ -5140,9 +5141,9 @@ async function scRender(){
 }
 function scExport(format){
   var c=_sc.ctx; if(!c) return;
-  var H=['Name','TL','Attendance %','Late','MC','Adherence %','Calls','AHT (m:ss)','Issue SLA ≤3d %','Cases/Calls %','CSAT Satisfaction %','CSAT Response rate %'];
+  var H=['Name','TL','Late','MC','Punctuality %','Attendance %','Adherence %','Calls','AHT (m:ss)','Issue SLA ≤3d %','Cases/Calls %','CSAT Satisfaction %','CSAT Response rate %'];
   function p(v){return v==null?'':+(v*100).toFixed(2);}
-  function r(o){ return [o.name,o.tl,p(o.attp),o.late,o.mc,p(o.adh),o.calls,o.aht==null?'':scMS(o.aht),p(o.sla3p),p(o.cpp),p(o.sat),p(o.rr)]; }
+  function r(o){ return [o.name,o.tl,o.late,o.mc,p(o.punct),p(o.attp),p(o.adh),o.calls,o.aht==null?'':scMS(o.aht),p(o.sla3p),p(o.cpp),p(o.sat),p(o.rr)]; }
   var wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.tls.map(r))),'TL');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.list.map(r))),'Agents');
