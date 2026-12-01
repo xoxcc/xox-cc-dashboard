@@ -5010,15 +5010,20 @@ async function scRender(){
     var ck=from+'|'+to;
     if(!_sc.statusCache[ck]) _sc.statusCache[ck]=await attSumFetch('agent_status_log?select=staff_id,day,status,started_at,ended_at&day=gte.'+from+'&day=lte.'+to+'&limit=20000');
     var byId={}; staff.forEach(function(s){byId[s.id]=s.name;});
+    // MC tagged in CC Schedule = excused: that staff-day is left out of adherence (agent may have worked a few hours before taking MC)
+    var mcDay={};
+    Object.keys(months).forEach(function(mo){ (_attSum.sched[mo]||[]).forEach(function(r){ if(r.shift==='MC'&&byId[r.staff_id]) mcDay[byId[r.staff_id]+'|'+mo+'-'+String(r.day).padStart(2,'0')]=1; }); });
     var sd={};
     _sc.statusCache[ck].forEach(function(r){
       var nm=byId[r.staff_id]; if(!nm||!ag[nm]) return;
       var mins=(new Date(r.ended_at)-new Date(r.started_at))/60000; if(!(mins>=0)) return;
+      if(mcDay[nm+'|'+r.day]){ ag[nm].adhMC=(ag[nm].adhMC||0); if(!ag[nm]._mcSeen) ag[nm]._mcSeen={}; ag[nm]._mcSeen[r.day]=1; return; }
       var key=nm+'|'+r.day, o=sd[key]||(sd[key]={nm:nm,meal:0,sb:0,acw:0,any:false}), s=String(r.status||'');
       if(/^Meal Break/i.test(s)){ o.meal+=mins; o.any=true; }
       else if(/^Short Break/i.test(s)){ o.sb+=mins; o.any=true; }
       else if(/^Call Back|^ACW/i.test(s)){ o.acw+=mins; o.any=true; }
     });
+    Object.values(ag).forEach(function(a){ a.adhMC=a._mcSeen?Object.keys(a._mcSeen).length:0; });
     Object.values(sd).forEach(function(o){ if(!o.any) return; adhOK=true; var a=ag[o.nm]; a.adhN++; if(o.meal<=60.5&&o.sb<=20.5&&o.acw<=15.5) a.adhOK++; });
   }catch(e){ console.warn('adherence load',e.message); }
   // CSAT (daily where available, otherwise full-month totals)
@@ -5039,7 +5044,7 @@ async function scRender(){
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
   var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
-    t.n++; if(o.attOn) t.attOn=true; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','cv','cr','cs','ct'].forEach(function(k){t[k]+=o[k];}); });
+    t.n++; if(o.attOn) t.attOn=true; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','adhMC','cv','cr','cs','ct'].forEach(function(k){t[k]+=(o[k]||0);}); });
   var tls=Object.values(tm).map(fin).sort(function(a,b){return a.name.localeCompare(b.name);});
   var sel=document.getElementById('scTL'), pv=sel.value;
   sel.innerHTML='<option value="">All TL</option>'+tls.map(function(t){return '<option>'+escapeHtml(t.name)+'</option>';}).join(''); sel.value=pv;
@@ -5053,7 +5058,7 @@ async function scRender(){
   function row(o,first){
     return '<tr style="border-bottom:1px solid var(--border);">'+first
      +td(pct(o.attp),c(o.attp,.95,.9),1)+td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
-     +td(pct(o.adh),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':Math.round(o.aht)+'s')
+     +td(pct(o.adh)+(o.adhMC?' <span title="'+o.adhMC+' MC day(s) with status logs excluded" style="color:#facc15;font-size:9px;">MC</span>':''),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':Math.round(o.aht)+'s')
      +td(pct(o.sla3p),c(o.sla3p,.95,.88),1)+td(pct(o.cpp))
      +td(pct(o.sat),c(o.sat,T.sat,T.sat*.95),1)+td(pct(o.rr),T.resp?c(o.rr,T.resp,T.resp*.95):'var(--text)')+'</tr>';
   }
@@ -5063,7 +5068,7 @@ async function scRender(){
   document.getElementById('scAgentBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
     +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
   var notes=['Attendance = days present ÷ rostered work days (CC Schedule roster; staff still in training are excluded; Late = first login after shift start + 60s).',
-    'Adherence = share of staff-days whose logged breaks stayed within allowance (Meal ≤60 min, Short Break ≤20 min, Call Back/ACW ≤15 min). Based on the Agent Status log, which only started on 24 Nov 2026'+(adhOK?'':' — no status data in this period')+'.',
+    'Adherence = share of staff-days whose logged breaks stayed within allowance (Meal ≤60 min, Short Break ≤20 min, Call Back/ACW ≤15 min). Days tagged MC in CC Schedule are excused and left out, even if the agent worked part of the shift first. Based on the Agent Status log, which only started on 24 Nov 2026'+(adhOK?'':' — no status data in this period')+'.',
     'Issue SLA = cases closed within 3 days ÷ all cases. Cases / Calls = cases created ÷ inbound calls received. AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
   if(csatPartial) notes.push('⚠ CSAT shows "—" for part of this period: daily CSAT is not loaded yet. Open the CSAT tab and click “Import CSAT xlsx” once to load it.');
