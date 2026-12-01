@@ -5059,22 +5059,26 @@ async function scRender(){
   staff.forEach(function(s){
     if(s.staff_role!=='Inbound Agent'&&s.staff_role!=='New Agent') return;
     var tl=_slaTLName(s.team); if(!tl) return;
-    scGet(ag,s.name,tl).id=s.id;
+    var og=scGet(ag,s.name,tl); og.id=s.id;
+    // new starters: not counted while in training, and only from 7 days after their floor start date
+    var fv=floor[s.id]; og.start=fv==='training'?'9999-12-31':(/^\d{4}-\d{2}-\d{2}$/.test(fv||'')?scAddDays(fv,7):'');
   });
   // calls + AHT
   dates.forEach(function(d){ var day=allData[d]; if(!day||!day.agents) return;
-    day.agents.forEach(function(a){ var k=scKey(String(a.name||'').replace(/^CC[\s._-]+/i,'').replace(/\s*\(\d+\)\s*$/,'')); if(!k||!ag[k]) return; var n=a.inbound||0; ag[k].calls+=n; ag[k].ahtW+=(a.aht_s||0)*n; ag[k].ahtTW+=n*scAhtTarget(ag[k].id,floor,d); }); });
+    day.agents.forEach(function(a){ var k=scKey(String(a.name||'').replace(/^CC[\s._-]+/i,'').replace(/\s*\(\d+\)\s*$/,'')); if(!k||!ag[k]||(ag[k].start&&d<ag[k].start)) return; var n=a.inbound||0; ag[k].calls+=n; ag[k].ahtW+=(a.aht_s||0)*n; ag[k].ahtTW+=n*scAhtTarget(ag[k].id,floor,d); }); });
   // Issue SLA + cases
   var dset={}; dates.forEach(function(d){dset[d]=1;});
-  slaData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(!k||!ag[k]) return; var o=ag[k]; o.sla++; var t=String(r.status||'').trim(); if((t==='Closed'||t==='Closed > Closed')&&r.days<=3) o.sla3++; });
-  cdData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(k&&ag[k]) ag[k].cases++; });
+  slaData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(!k||!ag[k]||(ag[k].start&&r.date<ag[k].start)) return; var o=ag[k]; o.sla++; var t=String(r.status||'').trim(); if((t==='Closed'||t==='Closed > Closed')&&r.days<=3) o.sla3++; });
+  cdData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(k&&ag[k]&&!(ag[k].start&&r.date<ag[k].start)) ag[k].cases++; });
   // attendance (CC Schedule synced)
   var months={}; dates.forEach(function(d){months[d.slice(0,7)]=1;});
   var attOK=true;
+  var fl0=_attSum.floor||{}, fl1={}; Object.keys(fl0).forEach(function(k){ var v=fl0[k]; fl1[k]=/^\d{4}-\d{2}-\d{2}$/.test(v)?scAddDays(v,7):v; }); _attSum.floor=fl1;
   for(var mo in months){
     await attSumEnsureData(mo); if(_attSum.err){ attOK=false; break; }
     attSumCompute(mo,from,to).forEach(function(o){ var k=o.name; if(!ag[k]) return; ag[k].sched+=o.scheduled; ag[k].pres+=o.present; ag[k].wd+=o.wd; ag[k].absn+=(o.scheduled-o.present); ag[k].late+=o.late; ag[k].mc+=o.mc; ag[k].attOn=true; });
   }
+  _attSum.floor=fl0;
   // Adherence — same method as CC Schedule: (minutes logged in + planned break/task minutes) ÷ scheduled shift minutes
   var adhOK=false;
   try{
@@ -5082,7 +5086,7 @@ async function scRender(){
     dates.forEach(function(d){
       if(!attendanceData[d]) return;
       staff.forEach(function(sf){
-        var a=ag[sf.name]; if(!a||!sf.cx||floor[sf.id]==='training') return;
+        var a=ag[sf.name]; if(!a||!sf.cx||floor[sf.id]==='training'||(a.start&&d<a.start)) return;
         var r=scAdhDay(sf,d,C); if(!r) return;
         a.adhOK+=r.good; a.adhN+=r.sched; adhOK=true;
       });
@@ -5094,12 +5098,13 @@ async function scRender(){
     var row=csData[mo]; if(!row) return;
     var useDaily=row.d, fullMonth=(from<=mo+'-01' && to>=mo+'-'+String(new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate()).padStart(2,'0'));
     var recs=[];
-    if(useDaily){ dates.forEach(function(d){ if(d.slice(0,7)===mo&&row.d[d]) recs=recs.concat(row.d[d]); }); }
+    if(useDaily){ dates.forEach(function(d){ if(d.slice(0,7)===mo&&row.d[d]) recs=recs.concat(row.d[d].filter(function(r){ var k=scKey(r[0]); return !(k&&ag[k]&&ag[k].start&&d<ag[k].start); })); }); }
     else if(fullMonth){ recs=row.a||[]; csatMonthly=true; }
     else csatPartial=true;
-    recs.forEach(function(r){ var k=scKey(r[0]); if(!k||!ag[k]) return; var o=ag[k]; o.cv+=r[2]; o.cr+=r[3]; o.cs+=r[6]+r[7]; o.ct+=r[4]+2*r[5]+3*r[6]+4*r[7]; o.csOn=true; });
+    recs.forEach(function(r){ var k=scKey(r[0]); if(!k||!ag[k]||(!useDaily&&ag[k].start)) return; var o=ag[k]; o.cv+=r[2]; o.cr+=r[3]; o.cs+=r[6]+r[7]; o.ct+=r[4]+2*r[5]+3*r[6]+4*r[7]; o.csOn=true; });
   });
-  var agents=Object.values(ag).filter(function(o){ return floor[o.id]!=='training'||o.calls||o.sla; });
+  var excluded=Object.values(ag).filter(function(o){ return o.start&&o.start>to; });
+  var agents=Object.values(ag).filter(function(o){ return !(o.start&&o.start>to); });
   function fin(o){
     o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:280; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
     o.attp=o.wd?Math.max(0,(o.wd-o.mc)/o.wd):null; o.punct=(o.wd&&o.sched>0)?Math.max(0,(o.wd-o.late)/o.wd):null; o.adh=o.adhN?o.adhOK/o.adhN:null;
@@ -5133,6 +5138,8 @@ async function scRender(){
   var notes=['Attendance = (scheduled working days − MC days) ÷ scheduled working days, e.g. 22 ÷ 24 = 91.7% — same as CC Schedule (half-day AL counts 0.5; AL, RL, PH and off days are not counted; days not yet reached are not counted; staff in training are excluded). Late = first login after the rostered start (to the minute). Punctuality = (scheduled working days − late days) ÷ scheduled working days. Pass mark for Punctuality and Attendance: 90%.',
     'Adherence = (time logged in + planned breaks/tasks) ÷ scheduled shift time, calculated per day exactly as the CC Schedule Adherence page does (uses the break plan, tasks, OT and the data captured so far). Days on MC/leave are not counted.',
     'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 4:40 (≤ 5:00 for new starters in their first 3 months on the floor; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
+  var exTxt=excluded.map(function(o){ return o.name.split(' ').slice(0,2).join(' ')+(o.start==='9999-12-31'?' (training)':' (from '+o.start+')'); });
+  notes.push('Not counted in TL performance: new starters during training and for their first 7 days on the floor'+(exTxt.length?' — currently excluded: '+exTxt.join(', ')+'.':'.'));
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
   if(csatPartial) notes.push('⚠ CSAT shows "—" for part of this period: daily CSAT is not loaded yet. Open the CSAT tab and click “Import CSAT xlsx” once to load it.');
   else if(csatMonthly) notes.push('CSAT for some months is the full-month figure (daily CSAT not loaded yet).');
