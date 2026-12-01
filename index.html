@@ -5008,7 +5008,7 @@ async function scRender(){
   var adhOK=false;
   try{
     var ck=from+'|'+to;
-    if(!_sc.statusCache[ck]) _sc.statusCache[ck]=await attSumFetch('agent_status_log?select=staff_id,day,status,started_at,ended_at&day=gte.'+from+'&day=lte.'+to+'&limit=20000');
+    if(!_sc.statusCache[ck]) _sc.statusCache[ck]=await attSumFetchAll('agent_status_log?select=id,staff_id,day,status,started_at,ended_at&day=gte.'+from+'&day=lte.'+to+'&order=id.asc');
     var byId={}; staff.forEach(function(s){byId[s.id]=s.name;});
     // MC tagged in CC Schedule = excused: that staff-day is left out of adherence (agent may have worked a few hours before taking MC)
     var mcDay={};
@@ -8149,6 +8149,16 @@ async function attSumFetch(path){
   if(!r.ok) throw new Error('HTTP '+r.status);
   return r.json();
 }
+async function attSumFetchAll(path){
+  // the server caps each response at 1000 rows — page through until a short page comes back
+  var all=[], off=0;
+  for(var i=0;i<30;i++){
+    var part=await attSumFetch(path+(path.indexOf('?')>=0?'&':'?')+'limit=1000&offset='+off);
+    if(!Array.isArray(part)) break;
+    all=all.concat(part); if(part.length<1000) break; off+=1000;
+  }
+  return all;
+}
 async function attSumEnsureData(month){
   _attSum.err='';
   try{
@@ -8166,7 +8176,7 @@ async function attSumEnsureData(month){
     }
     if(month && !_attSum.sched[month]){
       var mk=month.slice(0,4)+'-'+(+month.slice(5,7));
-      var rows=await attSumFetch('schedule?select=staff_id,day,shift&month_key=eq.'+mk+'&limit=5000');
+      var rows=await attSumFetchAll('schedule?select=staff_id,day,shift&month_key=eq.'+mk+'&order=staff_id.asc,day.asc');
       _attSum.sched[month]=Array.isArray(rows)?rows:[];
     }
   }catch(e){ _attSum.err=e.message||'load failed'; }
