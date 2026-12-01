@@ -4681,6 +4681,10 @@ function switchTab(tab){
   if(tc){ tc.classList.add('active'); tc.style.display='block'; }
   var tb = document.getElementById('tab-'+tab);
   if(tb) tb.classList.add('active');
+  // CSAT and TL Scorecard show on their own: hide the dashboard's title bar, period filters and panels so nothing else sits above them
+  var soloTab=(tab==='csat'||tab==='scorecard');
+  ['.topbar','.filterbar','#dashPanels'].forEach(function(sel){ var e=document.querySelector(sel); if(e) e.style.display=soloTab?'none':''; });
+  if(soloTab) window.scrollTo(0,0);
   // Show all floating nav buttons regardless of active tab
   ['fnDashboard','fnIncidents','fnCasesla'].forEach(function(id){
     var btn=document.getElementById(id);
