@@ -4976,8 +4976,15 @@ function scRange(){
   if(m==='month'){ var mo=document.getElementById('scMonth').value; var e=new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate(); return [mo+'-01',mo+'-'+String(e).padStart(2,'0')]; }
   var a=document.getElementById('scFrom').value, b=document.getElementById('scTo').value; return a<=b?[a,b]:[b,a];
 }
+function scMS(sec){ sec=Math.round(sec); return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'); }
+function scAhtTarget(id,floor,date){
+  // 4:40 standard; new starters get 5:00 for their first 3 months on the floor
+  var f=floor&&floor[id];
+  if(f&&/^\d{4}-\d{2}-\d{2}$/.test(f)){ var e=new Date(f+'T00:00:00'); e.setMonth(e.getMonth()+3); if(date>=f&&date<=scISO(e)) return 300; }
+  return 280;
+}
 function scKey(name){ var s=_slaMatchStaff(name); return s?s[0]:null; }
-function scGet(map,k,tl){ return map[k]||(map[k]={name:k,tl:tl,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0}); }
+function scGet(map,k,tl){ return map[k]||(map[k]={name:k,tl:tl,calls:0,ahtW:0,ahtTW:0,wd:0,absn:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0}); }
 async function scRender(){
   if(!_sc.staffReady){ await attSumEnsureData(''); _sc.staffReady=!!_attSum.staff; }
   var rg=scRange(), from=rg[0], to=rg[1], dates=scDatesIn(from,to);
@@ -4992,7 +4999,7 @@ async function scRender(){
   });
   // calls + AHT
   dates.forEach(function(d){ var day=allData[d]; if(!day||!day.agents) return;
-    day.agents.forEach(function(a){ var k=scKey(String(a.name||'').replace(/^CC[\s._-]+/i,'').replace(/\s*\(\d+\)\s*$/,'')); if(!k||!ag[k]) return; var n=a.inbound||0; ag[k].calls+=n; ag[k].ahtW+=(a.aht_s||0)*n; }); });
+    day.agents.forEach(function(a){ var k=scKey(String(a.name||'').replace(/^CC[\s._-]+/i,'').replace(/\s*\(\d+\)\s*$/,'')); if(!k||!ag[k]) return; var n=a.inbound||0; ag[k].calls+=n; ag[k].ahtW+=(a.aht_s||0)*n; ag[k].ahtTW+=n*scAhtTarget(ag[k].id,floor,d); }); });
   // Issue SLA + cases
   var dset={}; dates.forEach(function(d){dset[d]=1;});
   slaData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(!k||!ag[k]) return; var o=ag[k]; o.sla++; var t=String(r.status||'').trim(); if((t==='Closed'||t==='Closed > Closed')&&r.days<=3) o.sla3++; });
@@ -5002,7 +5009,7 @@ async function scRender(){
   var attOK=true;
   for(var mo in months){
     await attSumEnsureData(mo); if(_attSum.err){ attOK=false; break; }
-    attSumCompute(mo,from,to).forEach(function(o){ var k=o.name; if(!ag[k]) return; ag[k].sched+=o.scheduled; ag[k].pres+=o.present; ag[k].late+=o.late; ag[k].mc+=o.mc; ag[k].attOn=true; });
+    attSumCompute(mo,from,to).forEach(function(o){ var k=o.name; if(!ag[k]) return; ag[k].sched+=o.scheduled; ag[k].pres+=o.present; ag[k].wd+=o.wd; ag[k].absn+=(o.scheduled-o.present); ag[k].late+=o.late; ag[k].mc+=o.mc; ag[k].attOn=true; });
   }
   // adherence from agent_status_log (breaks within allowance)
   var adhOK=false;
@@ -5039,12 +5046,12 @@ async function scRender(){
   });
   var agents=Object.values(ag).filter(function(o){ return floor[o.id]!=='training'||o.calls||o.sla; });
   function fin(o){
-    o.aht=o.calls?o.ahtW/o.calls:null; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
-    o.attp=o.sched?o.pres/o.sched:null; o.adh=o.adhN?o.adhOK/o.adhN:null;
+    o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:280; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
+    o.attp=o.wd?(o.wd-o.mc-o.absn)/o.wd:(o.sched?o.pres/o.sched:null); o.adh=o.adhN?o.adhOK/o.adhN:null;
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
-  var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
-    t.n++; if(o.attOn) t.attOn=true; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','adhMC','cv','cr','cs','ct'].forEach(function(k){t[k]+=(o[k]||0);}); });
+  var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,ahtTW:0,wd:0,absn:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
+    t.n++; if(o.attOn) t.attOn=true; ['calls','ahtW','ahtTW','wd','absn','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','adhMC','cv','cr','cs','ct'].forEach(function(k){t[k]+=(o[k]||0);}); });
   var tls=Object.values(tm).map(fin).sort(function(a,b){return a.name.localeCompare(b.name);});
   var sel=document.getElementById('scTL'), pv=sel.value;
   sel.innerHTML='<option value="">All TL</option>'+tls.map(function(t){return '<option>'+escapeHtml(t.name)+'</option>';}).join(''); sel.value=pv;
@@ -5058,8 +5065,8 @@ async function scRender(){
   function row(o,first){
     return '<tr style="border-bottom:1px solid var(--border);">'+first
      +td(pct(o.attp),c(o.attp,.95,.9),1)+td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
-     +td(pct(o.adh)+(o.adhMC?' <span title="'+o.adhMC+' MC day(s) with status logs excluded" style="color:#facc15;font-size:9px;">MC</span>':''),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':Math.round(o.aht)+'s')
-     +td(pct(o.sla3p),c(o.sla3p,.95,.88),1)+td(pct(o.cpp))
+     +td(pct(o.adh)+(o.adhMC?' <span title="'+o.adhMC+' MC day(s) with status logs excluded" style="color:#facc15;font-size:9px;">MC</span>':''),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':scMS(o.aht),o.aht==null?null:(o.aht<=o.ahtT?'#34d399':'#f87171'),1)
+     +td(pct(o.sla3p),c(o.sla3p,.9,.9),1)+td(pct(o.cpp),c(o.cpp,.98,.98),1)
      +td(pct(o.sat),c(o.sat,T.sat,T.sat*.95),1)+td(pct(o.rr),T.resp?c(o.rr,T.resp,T.resp*.95):'var(--text)')+'</tr>';
   }
   var shown=tls.filter(function(t){return !pv||t.name===pv;});
@@ -5067,9 +5074,9 @@ async function scRender(){
     +shown.map(function(t){ return row(t,'<td style="padding:6px 8px;color:#93c5fd;font-weight:700;cursor:pointer;text-decoration:underline dotted;" data-k="'+escapeHtml(t.name)+'" onclick="document.getElementById(\'scTL\').value=this.dataset.k;scRender()">'+escapeHtml(t.name)+' <span style="color:var(--text3);font-weight:400;">('+t.n+')</span></td>'); }).join('')+'</tbody></table>';
   document.getElementById('scAgentBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
     +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
-  var notes=['Attendance = days present ÷ rostered work days (CC Schedule roster; staff still in training are excluded; Late = first login after shift start + 60s).',
+  var notes=['Attendance = (rostered working days − MC days − absent days) ÷ rostered working days, e.g. 22 ÷ 24 = 91.7% (same as CC Schedule; days that have not happened yet are not counted; staff in training are excluded). Late = first login after shift start + 60s.',
     'Adherence = share of staff-days whose logged breaks stayed within allowance (Meal ≤60 min, Short Break ≤20 min, Call Back/ACW ≤15 min). Days tagged MC in CC Schedule are excused and left out, even if the agent worked part of the shift first. Based on the Agent Status log, which only started on 24 Nov 2026'+(adhOK?'':' — no status data in this period')+'.',
-    'Issue SLA = cases closed within 3 days ÷ all cases. Cases / Calls = cases created ÷ inbound calls received. AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
+    'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 4:40 (≤ 5:00 for new starters in their first 3 months on the floor; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
   if(csatPartial) notes.push('⚠ CSAT shows "—" for part of this period: daily CSAT is not loaded yet. Open the CSAT tab and click “Import CSAT xlsx” once to load it.');
   else if(csatMonthly) notes.push('CSAT for some months is the full-month figure (daily CSAT not loaded yet).');
@@ -5078,9 +5085,9 @@ async function scRender(){
 }
 function scExport(format){
   var c=_sc.ctx; if(!c) return;
-  var H=['Name','TL','Attendance %','Late','MC','Adherence %','Calls','AHT (s)','Issue SLA ≤3d %','Cases/Calls %','CSAT Satisfaction %','CSAT Response rate %'];
+  var H=['Name','TL','Attendance %','Late','MC','Adherence %','Calls','AHT (m:ss)','Issue SLA ≤3d %','Cases/Calls %','CSAT Satisfaction %','CSAT Response rate %'];
   function p(v){return v==null?'':+(v*100).toFixed(2);}
-  function r(o){ return [o.name,o.tl,p(o.attp),o.late,o.mc,p(o.adh),o.calls,o.aht==null?'':Math.round(o.aht),p(o.sla3p),p(o.cpp),p(o.sat),p(o.rr)]; }
+  function r(o){ return [o.name,o.tl,p(o.attp),o.late,o.mc,p(o.adh),o.calls,o.aht==null?'':scMS(o.aht),p(o.sla3p),p(o.cpp),p(o.sat),p(o.rr)]; }
   var wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.tls.map(r))),'TL');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.list.map(r))),'Agents');
@@ -8192,6 +8199,7 @@ function attSumBuildMonthSel(){
   sel.innerHTML=h||'<option value="">No data yet</option>';
   if(cur && ms.indexOf(cur)>=0) sel.value=cur; else if(ms.length) sel.value=ms[0];
 }
+function attSumToday(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function attSumCompute(month,rFrom,rTo){
   var staff=_attSum.staff||[], sched=_attSum.sched[month]||[], hasSched=sched.length>0;
   var byStaffDay={}; sched.forEach(function(r){ (byStaffDay[r.staff_id]||(byStaffDay[r.staff_id]={}))[r.day]=r.shift; });
@@ -8202,12 +8210,13 @@ function attSumCompute(month,rFrom,rTo){
     var ext=sf.cx?String(sf.cx):'';
     var floorStart=(_attSum.floor||{})[sf.id]||'';
     if(floorStart==='training'){ trainees.push({id:sf.id,name:sf.name}); return; }   // still in training — attendance not counted
-    var o={id:sf.id,name:sf.name,ext:ext,floorStart:floorStart,tl:slaTLOf(sf.name)||'',scheduled:0,present:0,late:0,lateS:0,mc:0,leave:0,lateDays:[],mcDays:[],leaveDays:[],evalDays:0};
+    var o={id:sf.id,name:sf.name,ext:ext,floorStart:floorStart,tl:slaTLOf(sf.name)||'',scheduled:0,present:0,late:0,lateS:0,mc:0,leave:0,wd:0,lateDays:[],mcDays:[],leaveDays:[],evalDays:0};
     var any=false;
     for(var d=1; d<=dim; d++){
       var date=month+'-'+String(d).padStart(2,'0');
       var code=(byStaffDay[sf.id]||{})[d]||'';
       if(rFrom && (date<rFrom||date>rTo)) continue;
+      if((ATT_WORK_SHIFTS[code]||code==='MC') && date<=attSumToday() && !(floorStart&&date<floorStart)) o.wd++;
       if(code==='MC'){ o.mc++; o.mcDays.push(date); any=true; }
       else if(ATT_LEAVE_CODES[code]){ o.leave+=ATT_LEAVE_CODES[code]; o.leaveDays.push({date:date,code:code}); any=true; }
       var dayData=attendanceData[date]; if(!dayData) continue;      // only judge days that have imported logins
