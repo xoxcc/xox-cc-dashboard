@@ -6941,12 +6941,82 @@ function onCDDateChange(){
   renderCaseDetail();
 }
 
+
+function onCDTLFilter(){ var a=document.getElementById('cdAgentFilter'); if(a) a.value=''; renderCaseDetail(); }
+function cdFillTLAgentFilters(){
+  var tSel=document.getElementById('cdTLFilter'), aSel=document.getElementById('cdAgentFilter');
+  if(!tSel||!aSel) return;
+  var tv=tSel.value, av=aSel.value, tls={}, ags={}, hasNone=false;
+  cdData.forEach(function(r){
+    if(!r.agent) return;
+    var tl=slaTLOf(r.agent); if(tl) tls[tl]=1; else hasNone=true;
+    if(!tv||(tl||'__none')===tv) ags[r.agent]=1;
+  });
+  var th='<option value="">TL: All</option>';
+  Object.keys(tls).sort().forEach(function(n){ th+='<option value="'+cdEsc(n)+'">'+cdEsc(n)+'</option>'; });
+  if(hasNone) th+='<option value="__none">(No TL — managers / unmatched)</option>';
+  var ah='<option value="">Agent: All</option>';
+  Object.keys(ags).sort().forEach(function(n){ ah+='<option value="'+cdEsc(n)+'">'+cdEsc(n)+'</option>'; });
+  if(tSel.getAttribute('data-sig')!==th){ tSel.innerHTML=th; tSel.setAttribute('data-sig',th); tSel.value=tv; }
+  if(aSel.getAttribute('data-sig')!==ah){ aSel.innerHTML=ah; aSel.setAttribute('data-sig',ah); aSel.value=av; if(aSel.value!==av) aSel.value=''; }
+}
+function cdTLExport(format){
+  var c=window._cdCtx; if(!c||!c.tlRows.length){ alert('No data to export — adjust your filters first.'); return; }
+  var rows=c.tlRows.map(function(o){ return {'TL':o.tl,'Agents':o.n,'Calls Received':o.hasCalls?o.calls:'','Total Cases':o.total,'Closed':o.closed,'Open':o.total-o.closed,
+    'Close %':o.total?(o.closed/o.total*100).toFixed(2)+'%':'','Cases / Calls %':o.calls?(o.total/o.calls*100).toFixed(1)+'%':''}; });
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'TL Cases');
+  XLSX.writeFile(wb,'TL_Case_Performance_'+new Date().toISOString().slice(0,10)+(format==='csv'?'.csv':'.xlsx'),{bookType:format});
+}
+function cdAgentExport(format){
+  var c=window._cdCtx; if(!c||!c.f.length){ alert('No data to export — adjust your filters first.'); return; }
+  var m={};
+  c.f.forEach(function(r){ if(!r.agent) return; var o=m[r.agent]||(m[r.agent]={a:r.agent,t:0,c:0}); o.t++; if(isCDClosed(r.status)) o.c++; });
+  var rows=Object.values(m).sort(function(a,b){return b.t-a.t;}).map(function(o){ var calls=c.cdCalls(o.a);
+    return {'Agent':o.a,'TL':slaTLOf(o.a)||'-','Calls Received':calls!=null?calls:'','Total Cases':o.t,'Closed':o.c,'Open':o.t-o.c,
+      'Close %':o.t?(o.c/o.t*100).toFixed(2)+'%':'','Cases / Calls %':calls?(o.t/calls*100).toFixed(1)+'%':''}; });
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Agent Cases');
+  XLSX.writeFile(wb,'Agent_Case_Breakdown_'+new Date().toISOString().slice(0,10)+(format==='csv'?'.csv':'.xlsx'),{bookType:format});
+}
+function openCDTLDrilldown(tl){
+  var c=window._cdCtx; if(!c) return;
+  var rows=c.f.filter(function(r){ return r.agent&&(slaTLOf(r.agent)||'__none')===tl; });
+  var label=tl==='__none'?'No TL — managers / unmatched':tl;
+  var closed=rows.filter(function(r){return isCDClosed(r.status);}).length;
+  var calls=0, hasC=false, am={};
+  rows.forEach(function(r){ var o=am[r.agent]||(am[r.agent]={a:r.agent,t:0,c:0}); o.t++; if(isCDClosed(r.status)) o.c++; });
+  Object.keys(am).forEach(function(a){ var x=c.cdCalls(a); am[a].calls=x; if(x){ calls+=x; hasC=true; } });
+  function pc(n,d){ return d>0?(n/d*100).toFixed(1)+'%':'—'; }
+  function col(p){ return p>=95?'#34d399':p>=80?'#fbbf24':'#f87171'; }
+  document.getElementById('slaDrilldownTitle').innerHTML='<i class="ti ti-user-star" style="color:#93c5fd;margin-right:8px;"></i>TL Team Detail';
+  document.getElementById('slaDrilldownSubtitle').textContent=label+' — '+rows.length.toLocaleString()+' cases';
+  function tile(l,v,sub,cl){ return '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 10px;"><div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;">'+l+'</div><div style="font-size:20px;font-weight:700;color:'+cl+';line-height:1.1;">'+v+'</div>'+(sub?'<div style="font-size:10px;color:var(--text3);margin-top:2px;">'+sub+'</div>':'')+'</div>'; }
+  var h='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;">'
+    +tile('Calls received',hasC?calls.toLocaleString():'—','inbound','#22d3ee')
+    +tile('Cases',rows.length.toLocaleString(),(rows.length-closed).toLocaleString()+' open','#e8ecf0')
+    +tile('Cases / Calls',hasC?pc(rows.length,calls):'—','cases ÷ calls','#c4b5fd')+'</div>';
+  var th='padding:6px 4px;text-transform:uppercase;font-size:9px;text-align:right;color:';
+  var ag=Object.values(am).sort(function(a,b){return b.t-a.t;});
+  h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Agents</div>'
+   +'<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:16px;"><thead><tr style="border-bottom:1px solid var(--border2);"><th style="'+th+'var(--text3);text-align:left;">Agent</th><th style="'+th+'#22d3ee;">Calls</th><th style="'+th+'var(--text3);">Cases</th><th style="'+th+'#4ade80;">Closed</th><th style="'+th+'#60a5fa;">Close %</th><th style="'+th+'#c4b5fd;">Case/Call</th></tr></thead><tbody>'
+   +ag.map(function(o){ var p=o.t?o.c/o.t*100:0; return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 4px;color:var(--text);">'+cdEsc(o.a)+'</td><td style="padding:6px 4px;text-align:right;color:#22d3ee;">'+(o.calls!=null?o.calls.toLocaleString():'—')+'</td><td style="padding:6px 4px;text-align:right;color:var(--text);">'+o.t+'</td><td style="padding:6px 4px;text-align:right;color:#4ade80;">'+o.c+'</td><td style="padding:6px 4px;text-align:right;font-weight:700;color:'+col(p)+';">'+p.toFixed(1)+'%</td><td style="padding:6px 4px;text-align:right;color:#c4b5fd;">'+(o.calls?pc(o.t,o.calls):'—')+'</td></tr>'; }).join('')+'</tbody></table>';
+  var cm={};
+  rows.forEach(function(r){ var k=r.cat||[r.cat1,r.cat2].filter(Boolean).join(' > ')||'(none)'; var o=cm[k]||(cm[k]={k:k,t:0,c:0}); o.t++; if(isCDClosed(r.status)) o.c++; });
+  var cats=Object.values(cm).sort(function(a,b){return b.t-a.t;}).slice(0,15);
+  h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Top case categories</div>'
+   +'<table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="border-bottom:1px solid var(--border2);"><th style="'+th+'var(--text3);text-align:left;">Category</th><th style="'+th+'var(--text3);">Cases</th><th style="'+th+'#4ade80;">Closed</th></tr></thead><tbody>'
+   +cats.map(function(o){ var pp=o.k.split('>'); return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 4px;"><div style="color:var(--text);font-weight:600;">'+cdEsc(pp[0].trim())+'</div>'+(pp.length>1?'<div style="color:var(--text3);font-size:10px;">'+cdEsc(pp.slice(1).join('>').trim())+'</div>':'')+'</td><td style="padding:6px 4px;text-align:right;color:var(--text);">'+o.t+'</td><td style="padding:6px 4px;text-align:right;color:#4ade80;">'+o.c+'</td></tr>'; }).join('')+'</tbody></table>';
+  document.getElementById('slaDrilldownList').innerHTML=h;
+  document.getElementById('slaDrilldownBackdrop').style.display='block';
+  document.getElementById('slaDrilldownPanel').style.display='block';
+}
 function resetCDFilters(){
   document.getElementById('cdYearFilter').value='';
   document.getElementById('cdMonthFilter').value='';
   document.getElementById('cdDateFrom').value='';
   document.getElementById('cdDateTo').value='';
   document.getElementById('cdSearch').value='';
+  var _t=document.getElementById('cdTLFilter'); if(_t) _t.value='';
+  var _a=document.getElementById('cdAgentFilter'); if(_a) _a.value='';
   populateCDMonths('');
   renderCaseDetail();
 }
@@ -7080,7 +7150,12 @@ function renderCaseDetail(){
   var dto=(document.getElementById('cdDateTo')||{}).value||'';
   var chf=(document.getElementById('cdChannelFilter')||{}).value||'';
   var q=((document.getElementById('cdSearch')||{}).value||'').toLowerCase();
+  cdFillTLAgentFilters();
+  var tlf=(document.getElementById('cdTLFilter')||{}).value||'';
+  var agf=(document.getElementById('cdAgentFilter')||{}).value||'';
   var f=cdData.filter(function(r){
+    if(tlf&&(slaTLOf(r.agent)||'__none')!==tlf) return false;
+    if(agf&&r.agent!==agf) return false;
     if(yf&&!r.month.startsWith(yf)) return false;
     if(mf&&r.month!==mf) return false;
     if(dfr&&r.date<dfr) return false;
@@ -7266,6 +7341,7 @@ function renderCaseDetail(){
     if(an!==bn) return an?1:-1;
     return (b.total?b.closed/b.total:0)-(a.total?a.closed/a.total:0);
   });
+  window._cdCtx={f:f,cdCalls:cdCalls,tlRows:tlRows,cpct:cpct};
   var tlb=document.getElementById('cdTLBody');
   if(tlb){
     tlb.innerHTML='';
@@ -7276,6 +7352,8 @@ function renderCaseDetail(){
       var tr=document.createElement('tr'); tr.style.borderBottom='1px solid var(--border)';
       tr.onmouseover=function(){this.style.background='var(--row-hover)';};
       tr.onmouseout=function(){this.style.background='';};
+      tr.style.cursor='pointer'; tr.title='Click to see team details';
+      tr.onclick=(function(k){return function(){openCDTLDrilldown(k);};})(isNo?'__none':o.tl);
       [[isNo?'':(i+1),'var(--text2)','center'],[o.tl,isNo?'var(--text3)':'#93c5fd','left'],[o.n,'var(--text2)','right'],
        [o.hasCalls?o.calls.toLocaleString():'—','#22d3ee','right'],[o.total.toLocaleString(),'var(--text)','right'],
        [o.closed.toLocaleString(),'#4ade80','right'],[op>0?op.toLocaleString():'-',op>0?'#fb923c':'var(--text3)','right'],
@@ -9067,6 +9145,8 @@ checkSession();
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
     <select id="cdYearFilter" onchange="onCDYearChange()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;"><option value="">All Years</option></select>
     <select id="cdMonthFilter" onchange="onCDMonthChange()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;"><option value="">All Months</option></select>
+    <select id="cdTLFilter" onchange="onCDTLFilter()" title="Team Leader" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;max-width:220px;"><option value="">TL: All</option></select>
+    <select id="cdAgentFilter" onchange="renderCaseDetail()" title="Agent" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;max-width:220px;"><option value="">Agent: All</option></select>
     <select id="cdChannelFilter" onchange="renderCaseDetail()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;"><option value="">All Channels</option></select>
     <label style="font-size:10px;color:var(--text3);text-transform:uppercase;">From</label>
     <input type="date" id="cdDateFrom" onchange="onCDDateChange()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:5px 10px;font-size:12px;outline:none;"/>
@@ -9152,8 +9232,8 @@ checkSession();
   </div>
   <!-- TL performance (Case Detail) -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
-    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;"><i class="ti ti-user-star" style="color:#93c5fd;margin-right:6px;"></i>TL Performance — by team cases</div>
-    <div style="font-size:10px;color:var(--text3);margin-bottom:10px;">All cases and inbound calls of the agents in each TL's team, using the filters above. Ranked by Close %. Cases / Calls % = cases created ÷ calls received × 100.</div>
+    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;"><span><i class="ti ti-user-star" style="color:#93c5fd;margin-right:6px;"></i>TL Performance — by team cases</span><span style="display:flex;gap:8px;"><button onclick="cdTLExport('csv')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;">CSV</button><button onclick="cdTLExport('xlsx')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;">Excel</button></span></div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:10px;">All cases and inbound calls of the agents in each TL's team, using the filters above. Click a TL for their agents and categories. Ranked by Close %. Cases / Calls % = cases created ÷ calls received × 100.</div>
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead><tr style="border-bottom:2px solid var(--border2);">
@@ -9175,7 +9255,7 @@ checkSession();
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
       <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-users" style="margin-right:5px;"></i>Agent Breakdown</div>
-      <input type="text" id="cdSearch" onkeyup="renderCaseDetail()" placeholder="Search agent..." style="padding:5px 10px;font-size:12px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);outline:none;width:180px;">
+      <div style="display:flex;gap:8px;align-items:center;"><button onclick="cdAgentExport('csv')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;">CSV</button><button onclick="cdAgentExport('xlsx')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;">Excel</button><input type="text" id="cdSearch" onkeyup="renderCaseDetail()" placeholder="Search agent or TL..." style="padding:5px 10px;font-size:12px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);outline:none;width:180px;"></div>
     </div>
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
