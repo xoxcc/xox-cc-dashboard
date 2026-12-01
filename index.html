@@ -5983,6 +5983,8 @@ function resetSLAFilters(){
   document.getElementById('slaDateTo').value      = '';
   document.getElementById('slaStatusFilter').value= '';
   var _dv=document.getElementById('slaDivisionFilter'); if(_dv) _dv.value='';
+  var _tf=document.getElementById('slaTLFilter'); if(_tf) _tf.value='';
+  var _af=document.getElementById('slaAgentFilter'); if(_af) _af.value='';
   document.getElementById('slaSearch').value      = '';
   populateSLAMonths('');
   renderCaseSLA();
@@ -6070,6 +6072,62 @@ function openSLADrilldown(agentName){
   document.getElementById('slaDrilldownBackdrop').style.display='block';
   document.getElementById('slaDrilldownPanel').style.display='block';
 }
+
+function onSLATLFilter(){ var a=document.getElementById('slaAgentFilter'); if(a) a.value=''; renderCaseSLA(); }
+// fills the TL and Agent dropdowns (Agent list narrows to the chosen TL), keeping current selections
+function slaFillTLAgentFilters(){
+  var tSel=document.getElementById('slaTLFilter'), aSel=document.getElementById('slaAgentFilter');
+  if(!tSel||!aSel) return;
+  var tv=tSel.value, av=aSel.value, tls={}, ags={}, hasNone=false;
+  slaData.forEach(function(r){
+    var tl=slaTLOf(r.agent); if(tl) tls[tl]=1; else hasNone=true;
+    if(!tv || (tl||'__none')===tv) ags[r.agent]=1;
+  });
+  var th='<option value="">TL: All</option>';
+  Object.keys(tls).sort().forEach(function(n){ th+='<option value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</option>'; });
+  if(hasNone) th+='<option value="__none">(No TL — managers / unmatched)</option>';
+  var ah='<option value="">Agent: All</option>';
+  Object.keys(ags).sort().forEach(function(n){ ah+='<option value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</option>'; });
+  if(tSel.getAttribute('data-sig')!==th){ tSel.innerHTML=th; tSel.setAttribute('data-sig',th); tSel.value=tv; }
+  if(aSel.getAttribute('data-sig')!==ah){ aSel.innerHTML=ah; aSel.setAttribute('data-sig',ah); aSel.value=av; if(aSel.value!==av) aSel.value=''; }
+}
+// click a TL row -> team detail panel (agents + issue categories)
+function openSLATLDrilldown(tl){
+  var f=window._slaCurrentFiltered||[];
+  var rows=f.filter(function(r){ return (slaTLOf(r.agent)||'__none')===tl; });
+  var label=tl==='__none'?'No TL — managers / unmatched':tl;
+  function isC(r){ var t=String(r.status||'').trim(); return t==='Closed'||t==='Closed > Closed'; }
+  function pc(n,d){ return d>0?(n/d*100).toFixed(1)+'%':'—'; }
+  function col(p){ return p>=95?'#34d399':p>=88?'#fbbf24':'#f87171'; }
+  var closed=rows.filter(isC), in3=closed.filter(function(r){return r.days<=3;}).length;
+  var open=rows.length-closed.length;
+  document.getElementById('slaDrilldownTitle').innerHTML='<i class="ti ti-user-star" style="color:#93c5fd;margin-right:8px;"></i>TL Team Detail';
+  document.getElementById('slaDrilldownSubtitle').textContent=label+' — '+rows.length.toLocaleString()+' cases';
+  function tile(l,v,sub,c){ return '<div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:9px 10px;"><div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px;">'+l+'</div><div style="font-size:20px;font-weight:700;color:'+c+';line-height:1.1;">'+v+'</div>'+(sub?'<div style="font-size:10px;color:var(--text3);margin-top:2px;">'+sub+'</div>':'')+'</div>'; }
+  var h='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;">'
+    +tile('Cases',rows.length.toLocaleString(),'incl. '+open.toLocaleString()+' open','#e8ecf0')
+    +tile('Closed ≤3 days',in3.toLocaleString(),'of '+closed.length.toLocaleString()+' closed','#34d399')
+    +tile('3-Day %',pc(in3,rows.length),pc(in3,closed.length)+' of closed',col(rows.length?in3/rows.length*100:0))+'</div>';
+  // agents of this team
+  var am={}; rows.forEach(function(r){ var o=am[r.agent]||(am[r.agent]={a:r.agent,t:0,o:0,w3:0,w5:0,w10:0}); o.t++; if(!isC(r)) o.o++; else{ if(r.days<=3)o.w3++; if(r.days<=5)o.w5++; if(r.days<=10)o.w10++; } });
+  var ag=Object.values(am).sort(function(a,b){return (b.w3/b.t)-(a.w3/a.t);});
+  var th='padding:6px 4px;text-transform:uppercase;font-size:9px;text-align:right;color:';
+  h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Agents <span style="font-weight:400;color:var(--text3);">(click for categories)</span></div>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:16px;"><thead><tr style="border-bottom:1px solid var(--border2);"><th style="'+th+'var(--text3);text-align:left;">Agent</th><th style="'+th+'var(--text3);">Total</th><th style="'+th+'#fb923c;">Open</th><th style="'+th+'#34d399;">≤3d</th><th style="'+th+'#60a5fa;">≤5d</th><th style="'+th+'#fbbf24;">≤10d</th><th style="'+th+'#34d399;">3d %</th></tr></thead><tbody>'
+    +ag.map(function(o){ var p=o.t?o.w3/o.t*100:0;
+      return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 4px;color:var(--text);cursor:pointer;text-decoration:underline dotted;" onclick="openSLADrilldown(this.dataset.a)" data-a="'+escapeHtml(o.a)+'">'+escapeHtml(o.a)+'</td><td style="padding:6px 4px;text-align:right;color:var(--text);">'+o.t+'</td><td style="padding:6px 4px;text-align:right;color:#fb923c;">'+(o.o||'-')+'</td><td style="padding:6px 4px;text-align:right;color:#34d399;">'+o.w3+'</td><td style="padding:6px 4px;text-align:right;color:#60a5fa;">'+o.w5+'</td><td style="padding:6px 4px;text-align:right;color:#fbbf24;">'+o.w10+'</td><td style="padding:6px 4px;text-align:right;font-weight:700;color:'+col(p)+';">'+p.toFixed(1)+'%</td></tr>'; }).join('')
+    +'</tbody></table>';
+  // team issue categories (closed cases)
+  var cm={}; closed.forEach(function(r){ var k=r.category||'(none)'; var o=cm[k]||(cm[k]={k:k,t:0,w3:0,w5:0,w10:0}); o.t++; if(r.days<=3)o.w3++; if(r.days<=5)o.w5++; if(r.days<=10)o.w10++; });
+  var cats=Object.values(cm).sort(function(a,b){return b.t-a.t;});
+  h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Issue categories (closed cases)</div>';
+  if(!cats.length) h+='<div style="color:var(--text3);font-size:12px;padding:10px;">No closed cases.</div>';
+  else h+='<table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr style="border-bottom:1px solid var(--border2);"><th style="'+th+'var(--text3);text-align:left;">Category</th><th style="'+th+'var(--text3);">Total</th><th style="'+th+'#34d399;">≤3d</th><th style="'+th+'#60a5fa;">≤5d</th><th style="'+th+'#fbbf24;">≤10d</th></tr></thead><tbody>'
+    +cats.map(function(c){ var pp=c.k.split('>'); return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 4px;"><div style="color:var(--text);font-weight:600;">'+escapeHtml(pp[0].trim())+'</div>'+(pp.length>1?'<div style="color:var(--text3);font-size:10px;">'+escapeHtml(pp.slice(1).join('>').trim())+'</div>':'')+'</td><td style="padding:6px 4px;text-align:right;color:var(--text);">'+c.t+'</td><td style="padding:6px 4px;text-align:right;color:#34d399;">'+c.w3+'</td><td style="padding:6px 4px;text-align:right;color:#60a5fa;">'+c.w5+'</td><td style="padding:6px 4px;text-align:right;color:#fbbf24;">'+c.w10+'</td></tr>'; }).join('')+'</tbody></table>';
+  document.getElementById('slaDrilldownList').innerHTML=h;
+  document.getElementById('slaDrilldownBackdrop').style.display='block';
+  document.getElementById('slaDrilldownPanel').style.display='block';
+}
 function closeSLADrilldown(){
   document.getElementById('slaDrilldownBackdrop').style.display='none';
   document.getElementById('slaDrilldownPanel').style.display='none';
@@ -6126,7 +6184,12 @@ function renderCaseSLA(){
   var dto=(document.getElementById('slaDateTo')||{}).value||'';
 
   var dv=(document.getElementById('slaDivisionFilter')||{}).value||'';
+  slaFillTLAgentFilters();
+  var tlf=(document.getElementById('slaTLFilter')||{}).value||'';
+  var agf=(document.getElementById('slaAgentFilter')||{}).value||'';
   var f=slaData.filter(function(r){
+    if(tlf && (slaTLOf(r.agent)||'__none')!==tlf) return false;
+    if(agf && r.agent!==agf) return false;
     if(yf && !r.month.startsWith(yf)) return false;
     if(mf && r.month!==mf) return false;
     if(dfr && r.date<dfr) return false;
@@ -6280,6 +6343,8 @@ function renderCaseSLA(){
       tr.style.borderBottom='1px solid var(--border)';
       tr.onmouseover=function(){this.style.background='var(--row-hover)';};
       tr.onmouseout=function(){this.style.background='';};
+      tr.style.cursor='pointer'; tr.title='Click to see team details';
+      tr.onclick=(function(k){return function(){openSLATLDrilldown(k);};})(isNo?'__none':o.tl);
       [[isNo?'':(i+1),'var(--text2)','center'],[o.tl,isNo?'var(--text3)':'#93c5fd','left'],[o.n,'var(--text2)','right'],
        [o.total.toLocaleString(),'var(--text)','right'],[o.open>0?o.open.toLocaleString():'-',o.open>0?'#fb923c':'var(--text3)','right'],
        [o.w3.toLocaleString(),'#34d399','right'],[o.w5.toLocaleString(),'#60a5fa','right'],[o.w10.toLocaleString(),'#fbbf24','right'],
@@ -8761,6 +8826,12 @@ checkSession();
       <select id="slaDivisionFilter" onchange="renderCaseSLA()" title="Case Division" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;max-width:280px;">
         <option value="">Case Division: All</option>
       </select>
+      <select id="slaTLFilter" onchange="onSLATLFilter()" title="Team Leader" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;max-width:220px;">
+        <option value="">TL: All</option>
+      </select>
+      <select id="slaAgentFilter" onchange="renderCaseSLA()" title="Agent" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;max-width:220px;">
+        <option value="">Agent: All</option>
+      </select>
       <select id="slaStatusFilter" onchange="renderCaseSLA()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;outline:none;cursor:pointer;">
         <option value="">All Statuses</option>
       </select>
@@ -8835,7 +8906,7 @@ checkSession();
         <button onclick="exportSLATLTable('xlsx')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;"><i class="ti ti-file-spreadsheet"></i> Excel</button>
       </div>
     </div>
-    <div style="font-size:10px;color:var(--text3);margin-bottom:10px;">Each TL's score covers all cases handled by the agents in their team, using the filters above. Ranked by 3-Day % (closed within 3 days ÷ total cases).</div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:10px;">Click a TL to see their agents and issue categories. Each TL's score covers all cases handled by the agents in their team, using the filters above. Ranked by 3-Day % (closed within 3 days ÷ total cases).</div>
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead><tr style="border-bottom:2px solid var(--border2);">
