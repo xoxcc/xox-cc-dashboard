@@ -4983,6 +4983,70 @@ function scAhtTarget(id,floor,date){
   if(f&&/^\d{4}-\d{2}-\d{2}$/.test(f)){ var e=new Date(f+'T00:00:00'); e.setMonth(e.getMonth()+3); if(date>=f&&date<=scISO(e)) return 300; }
   return 280;
 }
+var _scCfg=null, _scAdhCache={};
+function scToMin(t){ var p=String(t||'0:0').split(':'); return (+p[0])*60+(+p[1]||0); }
+async function scAdhCtx(from,to,months){
+  if(!_scCfg){
+    _scCfg={shiftTypes:[],taskTypes:[],bo:{}};
+    try{ var r=await attSumFetch('app_settings?select=value&key=eq.schedule_config'); var c=JSON.parse(r[0].value); _scCfg.shiftTypes=c.shiftTypes||[]; _scCfg.taskTypes=c.taskTypes||[]; }catch(e){}
+    try{ var b=await attSumFetch('app_settings?select=value&key=eq.break_overrides'); _scCfg.bo=JSON.parse(b[0].value)||{}; }catch(e){}
+  }
+  var ck=from+'|'+to;
+  if(!_scAdhCache[ck]){
+    var tk=await attSumFetchAll('tasks?select=staff_id,date,task_type,start_time,duration_mins&date=gte.'+from+'&date=lte.'+to+'&order=id.asc');
+    var ua=await attSumFetchAll('cc_attendance?select=day,updated_at&day=gte.'+from+'&day=lte.'+to+'&order=day.asc');
+    var tasks={}; tk.forEach(function(t){ (tasks[t.staff_id+'_'+t.date]=tasks[t.staff_id+'_'+t.date]||[]).push(t); });
+    var upd={}; ua.forEach(function(u){ upd[u.day]=u.updated_at; });
+    _scAdhCache[ck]={tasks:tasks,upd:upd};
+  }
+  var X=_scAdhCache[ck], sched={}, ot={};
+  Object.keys(months).forEach(function(mo){ var m={}, o={}; (_attSum.sched[mo]||[]).forEach(function(r){ (m[r.staff_id]||(m[r.staff_id]={}))[r.day]=r.shift; if(r.ot_start&&r.ot_end) o[r.staff_id+'_'+r.day]={start:r.ot_start,end:r.ot_end}; }); sched[mo]=m; ot[mo]=o; });
+  return {cfg:_scCfg,tasks:X.tasks,upd:X.upd,sched:sched,ot:ot,att:{}};
+}
+function scAdhAtt(C,day){
+  if(C.att[day]) return C.att[day];
+  var rows=attendanceData[day]||[], byExt={}, maxOut=0;
+  var mins=function(iso){ var d=String(iso||'').slice(0,10); if(!d) return null; if(d<day) return 0; if(d>day) return 1440; return +iso.slice(11,13)*60+ +iso.slice(14,16); };
+  rows.forEach(function(e){ var a=mins(e.loginAt), b=mins(e.logoutAt); if(a==null||b==null||b<=a) return; (byExt[String(e.ext)]=byExt[String(e.ext)]||[]).push([a,b]); maxOut=Math.max(maxOut,b); });
+  Object.keys(byExt).forEach(function(k){ var l=byExt[k].sort(function(x,y){return x[0]-y[0];}), m=[]; l.forEach(function(ab){ if(m.length&&ab[0]<=m[m.length-1][1]) m[m.length-1][1]=Math.max(m[m.length-1][1],ab[1]); else m.push([ab[0],ab[1]]); }); byExt[k]=m; });
+  var cap=maxOut||0, u=C.upd[day];
+  if(u){ var ud=new Date(u), ul=scISO(ud); if(ul>day) cap=1440; else if(ul===day) cap=Math.max(cap,ud.getHours()*60+ud.getMinutes()); }
+  return C.att[day]={byExt:byExt,cap:Math.min(cap,1440)};
+}
+var SC_ABSENT={AL:1,RL:1,MC:1,MCR:1,MCP:1,EL:1,ELP:1,ELR:1,PH:1,O:1,OD:1,RD:1,UL:1,CL:1,HOSP:1,TO:1,H1:1,H2:1};
+function scAdhDay(sf,ds,C){
+  var dn=+ds.slice(8,10), mo=ds.slice(0,7), mk=ds.slice(0,4)+'-'+(+ds.slice(5,7));
+  var sh=((C.sched[mo]||{})[sf.id]||{})[dn]||'';
+  if(!(sf.staff_role==='Inbound Agent'||sf.staff_role==='New Agent'||sf.staff_role==='New Staff'||sf.staff_role==='Agent')) return null;
+  var st=C.cfg.shiftTypes.filter(function(t){return t.code===sh&&t.start&&t.end;})[0];
+  var off=!sh||SC_ABSENT[sh]||(st&&st.queue==='Livechat')||/^LC/.test(String(sh).replace(/-H[12]AL$/,''));
+  var wins=[];
+  if(st&&!off) wins.push({a:scToMin(st.start),b:scToMin(st.end)});
+  var o=(C.ot[mo]||{})[sf.id+'_'+dn];
+  if(o&&!SC_ABSENT[sh]){ var oa=scToMin(o.start), ob=scToMin(o.end); if(ob>oa&&!wins.some(function(w){return oa>=w.a&&ob<=w.b;})) wins.push({a:oa,b:ob}); }
+  var tasks=C.tasks[sf.id+'_'+ds]||[], plan=[];
+  tasks.forEach(function(t){
+    var tt=C.cfg.taskTypes.filter(function(x){return x.code===t.task_type;})[0], a=scToMin(t.start_time), b=a+(+t.duration_mins||0);
+    if(tt&&tt.covers){ if(!wins.some(function(w){return a>=w.a&&b<=w.b;})) wins.push({a:a,b:b}); }
+    else plan.push({a:a,b:b});
+  });
+  if(!wins.length) return null;
+  wins.sort(function(x,y){return x.a-y.a;});
+  (C.cfg.bo[sf.id+'_'+dn+'_'+mk]||[]).forEach(function(b){ plan.push({a:b.startMins,b:b.endMins}); });
+  var att=scAdhAtt(C,ds), cap=att.cap, ses=att.byExt[String(sf.cx)]||[];
+  if(wins[0].a>=cap) return null;
+  var sched=0,on=0,pa=0,anyIn=false;
+  wins.forEach(function(w){
+    var end=Math.min(w.b,cap); if(end<=w.a) return;
+    if(ses.some(function(x){return x[1]>w.a&&x[0]<end;})) anyIn=true;
+    for(var m=w.a;m<end;m++){
+      sched++;
+      if(ses.some(function(x){return m>=x[0]&&m<x[1];})) on++;
+      else if(plan.some(function(p){return m>=p.a&&m<p.b;})) pa++;
+    }
+  });
+  return {sched:sched,good:anyIn?on+pa:0};
+}
 function scKey(name){ var s=_slaMatchStaff(name); return s?s[0]:null; }
 function scGet(map,k,tl){ return map[k]||(map[k]={name:k,tl:tl,calls:0,ahtW:0,ahtTW:0,wd:0,absn:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0}); }
 async function scRender(){
@@ -5011,44 +5075,19 @@ async function scRender(){
     await attSumEnsureData(mo); if(_attSum.err){ attOK=false; break; }
     attSumCompute(mo,from,to).forEach(function(o){ var k=o.name; if(!ag[k]) return; ag[k].sched+=o.scheduled; ag[k].pres+=o.present; ag[k].wd+=o.wd; ag[k].absn+=(o.scheduled-o.present); ag[k].late+=o.late; ag[k].mc+=o.mc; ag[k].attOn=true; });
   }
-  // adherence from agent_status_log (breaks within allowance)
+  // Adherence — same method as CC Schedule: (minutes logged in + planned break/task minutes) ÷ scheduled shift minutes
   var adhOK=false;
   try{
-    var ck=from+'|'+to;
-    if(!_sc.statusCache[ck]) _sc.statusCache[ck]=await attSumFetchAll('agent_status_log?select=id,staff_id,day,status,started_at,ended_at&day=gte.'+from+'&day=lte.'+to+'&order=id.asc');
-    var byId={}; staff.forEach(function(s){byId[s.id]=s.name;});
-    // MC tagged in CC Schedule = excused: that staff-day is left out of adherence (agent may have worked a few hours before taking MC)
-    var mcDay={};
-    Object.keys(months).forEach(function(mo){ (_attSum.sched[mo]||[]).forEach(function(r){ if(r.shift==='MC'&&byId[r.staff_id]) mcDay[byId[r.staff_id]+'|'+mo+'-'+String(r.day).padStart(2,'0')]=1; }); });
-    var sd={};
-    _sc.statusCache[ck].forEach(function(r){
-      var nm=byId[r.staff_id]; if(!nm||!ag[nm]) return;
-      var mins=(new Date(r.ended_at)-new Date(r.started_at))/60000; if(!(mins>=0)) return;
-      if(mcDay[nm+'|'+r.day]){ ag[nm].adhMC=(ag[nm].adhMC||0); if(!ag[nm]._mcSeen) ag[nm]._mcSeen={}; ag[nm]._mcSeen[r.day]=1; return; }
-      var key=nm+'|'+r.day, o=sd[key]||(sd[key]={nm:nm,meal:0,sb:0,acw:0,any:false}), s=String(r.status||'');
-      if(/^Meal Break/i.test(s)){ o.meal+=mins; o.any=true; }
-      else if(/^Short Break/i.test(s)){ o.sb+=mins; o.any=true; }
-      else if(/^Call Back|^ACW/i.test(s)){ o.acw+=mins; o.any=true; }
+    var C=await scAdhCtx(from,to,months);
+    dates.forEach(function(d){
+      if(!attendanceData[d]) return;
+      staff.forEach(function(sf){
+        var a=ag[sf.name]; if(!a||!sf.cx||floor[sf.id]==='training') return;
+        var r=scAdhDay(sf,d,C); if(!r) return;
+        a.adhOK+=r.good; a.adhN+=r.sched; adhOK=true;
+      });
     });
-    Object.values(ag).forEach(function(a){ a.adhMC=a._mcSeen?Object.keys(a._mcSeen).length:0; });
-    Object.values(sd).forEach(function(o){ if(!o.any) return; adhOK=true; var a=ag[o.nm]; a.adhN++; if(o.meal<=60.5&&o.sb<=20.5&&o.acw<=15.5) a.adhOK++; });
-  }catch(e){ console.warn('adherence load',e.message); }
-  // Estimated adherence where no break log exists: total gaps between 3CX sessions (logout → next login) on a rostered working day
-  // must stay within break allowance (Meal 60 + Short Break 20 = 80 min; 90 min before Nov 2026). Gaps under 60s are ignored as reconnects.
-  var seenLog=(typeof sd==='undefined'||!sd)?{}:sd, estUsed=false;
-  var schedMap={}; Object.keys(months).forEach(function(mo){ var m={}; (_attSum.sched[mo]||[]).forEach(function(r){ (m[r.staff_id]||(m[r.staff_id]={}))[r.day]=r.shift; }); schedMap[mo]=m; });
-  dates.forEach(function(d){
-    var dd=attendanceData[d]; if(!dd) return; var mo=d.slice(0,7), dn=+d.slice(8,10), allow=d>='2026-11-01'?80:90;
-    staff.forEach(function(sf){
-      var a=ag[sf.name]; if(!a||!sf.cx||floor[sf.id]==='training') return;
-      var code=((schedMap[mo]||{})[sf.id]||{})[dn]; if(!ATT_WORK_SHIFTS[code]) return;
-      if(seenLog[sf.name+'|'+d]) return;
-      var ss=dd.filter(function(x){return String(x.ext)===String(sf.cx);}).sort(function(x,y){return x.loginAt.localeCompare(y.loginAt);});
-      if(!ss.length) return;
-      var gap=0; for(var i=0;i<ss.length-1;i++){ if(!ss[i].logoutAt) continue; var g=(new Date(ss[i+1].loginAt)-new Date(ss[i].logoutAt))/1000; if(g>60) gap+=g; }
-      a.adhN++; if(gap/60<=allow) a.adhOK++; a.adhEst=(a.adhEst||0)+1; estUsed=true; adhOK=true;
-    });
-  });
+  }catch(e){ console.warn('adherence',e.message); }
   // CSAT (daily where available, otherwise full-month totals)
   var csatPartial=false, csatMonthly=false;
   Object.keys(months).forEach(function(mo){
@@ -5063,7 +5102,7 @@ async function scRender(){
   var agents=Object.values(ag).filter(function(o){ return floor[o.id]!=='training'||o.calls||o.sla; });
   function fin(o){
     o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:280; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
-    o.attp=o.wd?(o.wd-o.mc-o.absn)/o.wd:(o.sched?o.pres/o.sched:null); o.adh=o.adhN?o.adhOK/o.adhN:null;
+    o.attp=o.wd?Math.max(0,(o.wd-o.mc)/o.wd):null; o.adh=o.adhN?o.adhOK/o.adhN:null;
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
   var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,ahtTW:0,wd:0,absn:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
@@ -5081,7 +5120,7 @@ async function scRender(){
   function row(o,first){
     return '<tr style="border-bottom:1px solid var(--border);">'+first
      +td(pct(o.attp),c(o.attp,.95,.9),1)+td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
-     +td((o.adhEst&&o.adh!=null?'<span title="Estimated from 3CX login gaps ('+o.adhEst+' day(s)) — no break log" style="color:var(--text3);">~</span>':'')+pct(o.adh)+(o.adhMC?' <span title="'+o.adhMC+' MC day(s) with status logs excluded" style="color:#facc15;font-size:9px;">MC</span>':''),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':scMS(o.aht),o.aht==null?null:(o.aht<=o.ahtT?'#34d399':'#f87171'),1)
+     +td(pct(o.adh),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':scMS(o.aht),o.aht==null?null:(o.aht<=o.ahtT?'#34d399':'#f87171'),1)
      +td(pct(o.sla3p),c(o.sla3p,.9,.9),1)+td(pct(o.cpp),c(o.cpp,.98,.98),1)
      +td(pct(o.sat),c(o.sat,T.sat,T.sat*.95),1)+td(pct(o.rr),T.resp?c(o.rr,T.resp,T.resp*.95):'var(--text)')+'</tr>';
   }
@@ -5090,8 +5129,8 @@ async function scRender(){
     +shown.map(function(t){ return row(t,'<td style="padding:6px 8px;color:#93c5fd;font-weight:700;cursor:pointer;text-decoration:underline dotted;" data-k="'+escapeHtml(t.name)+'" onclick="document.getElementById(\'scTL\').value=this.dataset.k;scRender()">'+escapeHtml(t.name)+' <span style="color:var(--text3);font-weight:400;">('+t.n+')</span></td>'); }).join('')+'</tbody></table>';
   document.getElementById('scAgentBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
     +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
-  var notes=['Attendance = (rostered working days − MC days − absent days) ÷ rostered working days, e.g. 22 ÷ 24 = 91.7% (same as CC Schedule; days that have not happened yet are not counted; staff in training are excluded). Late = first login after shift start + 60s.',
-    'Adherence = share of staff-days whose logged breaks stayed within allowance (Meal ≤60 min, Short Break ≤20 min, Call Back/ACW ≤15 min). Days tagged MC in CC Schedule are excused and left out, even if the agent worked part of the shift first. Where an agent has no Agent Status log (log only started 24 Nov 2026), adherence is estimated (shown with ~) from 3CX login gaps: total time between logout and the next login on a working day must stay within 80 min (Meal 60 + Short Break 20; 90 min before Nov 2026), reconnects under 60s ignored. Staff in training are not counted'+(adhOK?'':' — no data in this period')+'.',
+  var notes=['Attendance = (scheduled working days − MC days) ÷ scheduled working days, e.g. 22 ÷ 24 = 91.7% — same as CC Schedule (half-day AL counts 0.5; AL, RL, PH and off days are not counted; days not yet reached are not counted; staff in training are excluded). Late = first login after the rostered start (to the minute).',
+    'Adherence = (time logged in + planned breaks/tasks) ÷ scheduled shift time, calculated per day exactly as the CC Schedule Adherence page does (uses the break plan, tasks, OT and the data captured so far). Days on MC/leave are not counted.',
     'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 4:40 (≤ 5:00 for new starters in their first 3 months on the floor; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
   if(csatPartial) notes.push('⚠ CSAT shows "—" for part of this period: daily CSAT is not loaded yet. Open the CSAT tab and click “Import CSAT xlsx” once to load it.');
@@ -8162,8 +8201,9 @@ function attMonthChange(){
    Rostered shift + leave come from the CC Schedule tables (staff, schedule) in the same
    Supabase project; logins come from the imported Login History. Lateness = first login
    of the day after the rostered shift start (+ grace). MC = days marked MC in the roster. */
-var ATT_LATE_GRACE_S = 60;
+var ATT_LATE_GRACE_S = 59;   // minute-level, like CC Schedule: 11:00:59 is on time, 11:01:00 is late
 var ATT_WORK_SHIFTS = {M:'08:00',MO:'08:00',LCM:'08:00',MD:'10:00',LCMD:'10:00',E:'11:00',A:'11:00',LCE:'13:00'};
+var ATT_NOT_WORK={AL:1,RL:1,MC:1,MCP:1,MCR:1,EL:1,ELP:1,ELR:1,CL:1,HOSP:1,UL:1,TO:1,H1:1,H2:1,PH:1,OD:1,RD:1,O:1};
 var ATT_LEAVE_CODES = {AL:1,RL:1,EL:1,UL:1,CL:1,'E-H1AL':.5,'E-H2AL':.5,'M-H1AL':.5,'M-H2AL':.5};
 var _attSum = {staff:null, sched:{}, err:'', rows:[], tlRows:[], floor:null};
 
@@ -8199,7 +8239,7 @@ async function attSumEnsureData(month){
     }
     if(month && !_attSum.sched[month]){
       var mk=month.slice(0,4)+'-'+(+month.slice(5,7));
-      var rows=await attSumFetchAll('schedule?select=staff_id,day,shift&month_key=eq.'+mk+'&order=staff_id.asc,day.asc');
+      var rows=await attSumFetchAll('schedule?select=staff_id,day,shift,ot_start,ot_end&month_key=eq.'+mk+'&order=staff_id.asc,day.asc');
       _attSum.sched[month]=Array.isArray(rows)?rows:[];
     }
   }catch(e){ _attSum.err=e.message||'load failed'; }
@@ -8232,8 +8272,10 @@ function attSumCompute(month,rFrom,rTo){
       var date=month+'-'+String(d).padStart(2,'0');
       var code=(byStaffDay[sf.id]||{})[d]||'';
       if(rFrom && (date<rFrom||date>rTo)) continue;
-      if((ATT_WORK_SHIFTS[code]||code==='MC') && date<=attSumToday() && !(floorStart&&date<floorStart)) o.wd++;
-      if(code==='MC'){ o.mc++; o.mcDays.push(date); any=true; }
+      if(date<=attSumToday() && !(floorStart&&date<floorStart)){   // scheduled working days, as CC Schedule counts them
+        if(/^MC[PR]?$/.test(code)||(code&&!/H[12]AL$/.test(code)&&!ATT_NOT_WORK[code])) o.wd++; else if(/-H[12]AL$/.test(code)) o.wd+=0.5;
+      }
+      if(/^MC[PR]?$/.test(code)){ o.mc++; o.mcDays.push(date); any=true; }
       else if(ATT_LEAVE_CODES[code]){ o.leave+=ATT_LEAVE_CODES[code]; o.leaveDays.push({date:date,code:code}); any=true; }
       var dayData=attendanceData[date]; if(!dayData) continue;      // only judge days that have imported logins
       if(floorStart && date<floorStart) continue;                   // still in training — not expected on the floor
