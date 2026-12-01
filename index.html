@@ -3739,6 +3739,7 @@ function showDashboard(token,user){
     // requests are RLS-protected and require a signed-in user. Loading
     // them earlier (before login finishes) would silently return nothing.
     loadSLAFromSupabase();
+    slaLoadStaff();
     loadCDFromSupabase();
     loadAttendanceFromSupabase();
     loadLivechatFromSupabase();
@@ -5595,6 +5596,85 @@ function togglePanel(id){
 var slaData = [];
 var _slaSortCol = 1, _slaSortDir = -1;
 
+/* ── TL (team leader) mapping for Issue SLA ─────────────────────────────
+   Agent -> team -> TL. Reads live "staff" table; falls back to this built-in list. */
+var _slaStaff = [["Afiq Syahmi Bin Shahrir Zaman", "Asriza", "Inbound Agent"], ["Muhammad Aidil Ashraf Bin Mukhtar", "Asriza", "Inbound Agent"], ["Muhammad Iman Hadzri Bin Mohd Nadziri", "Asriza", "Inbound Agent"], ["Nor Azira Binti Saidin", "Asriza", "Inbound Agent"], ["Siti Fatimah Binti Mansor", "Asriza", "Inbound Agent"], ["Mohamad Elham Zickrie bin Mohamad Kushairi", "Asriza", "New Agent"], ["Amir Amirul bin Mohd Khairi", "Asrul", "Inbound Agent"], ["Ammar Syatbi Bin Mohd Shabry", "Asrul", "Inbound Agent"], ["Mohamad Syafiq Izzat Bin Mohamad Yusof", "Asrul", "Inbound Agent"], ["Nur Suhailah Binti Ros Mustapha Kamal", "Asrul", "Inbound Agent"], ["Nuranati Zulaika Binti Zulkiefly", "Asrul", "Inbound Agent"], ["Nurfatini Idayu Binti Suti", "Asrul", "Inbound Agent"], ["Nur Atikah Binti Jusoh", "Clement", "New Agent"], ["Nur Irdina Najwa Binti Azlan", "Clement", "New Agent"], ["Mohd Asri Syafiq bin Ashaari", "Clement", "Quality Assurance"], ["Nur Syafiqa' binti Mohd Ismail", "Clement", "Quality Assurance"], ["Amalina Sofea binti Fauzi", "Intan", "Inbound Agent"], ["Anis Izzati binti Abd Khani", "Intan", "Inbound Agent"], ["Nor Hakimah Ahmad Hanafiah", "Intan", "Inbound Agent"], ["Nor Hasyimah Binti Abdul Latif", "Intan", "Inbound Agent"], ["Siti Aisyah Binti Azman", "Intan", "Inbound Agent"], ["Fakhor Al Suyuf bin Mumtaz", "Intan", "New Agent"], ["Mohamad Noor Shah Bin Nordin", "Intan", "Outbound Agent"], ["Suffian Bin Arifen", "Owner", "Senior Manager"], ["Johari Bin Bahardin", "Saputra", "Inbound Agent"], ["Maria Afifah Binti Hamir", "Saputra", "Inbound Agent"], ["Muammar Ilham Bin Hairol Bakti", "Saputra", "Inbound Agent"], ["Muhammad Nazam Bin Muhammad Nasir", "Saputra", "Inbound Agent"], ["Siti Nursafwanah Binti Daim", "Saputra", "Inbound Agent"], ["Lim Han Kit", "Suffian", "Assistant Manager"], ["Syahrul Nizam bin Kamaruzaman", "Suffian", "Assistant Manager"], ["Siti Ruqaiyah Binti Hussain", "Suffian", "Outbound Agent"], ["Nadiah Binti Mohammad Fuad", "Suffian", "Reporting Exec"], ["Asriza Bin Anwar", "Suffian", "Team Leader"], ["Asrul Rezman Bin Muhamad Fauzi", "Suffian", "Team Leader"], ["Intan Ardina Binti Ramli", "Suffian", "Team Leader"], ["Saputra Hanim Purnama bin Tarsan", "Suffian", "Team Leader"], ["Zaid Amirul Bin Shaharom", "Suffian", "Team Leader"], ["Fatin Nadhirah Binti Aziz", "Zaid", "Inbound Agent"], ["Muhammad Azim Bin Kamal Bacha", "Zaid", "Inbound Agent"], ["Muhammad Rasdan Bin Sulaiman", "Zaid", "Inbound Agent"], ["Nur Erika Adlyn Binti Mohd Rashdy", "Zaid", "Inbound Agent"], ["Nurzamalisa Binti Mohammed Zamri", "Zaid", "Inbound Agent"], ["Sharifah Nur Sabrina Binti Syed Mohd Rizal Barakbah", "Zaid", "Inbound Agent"]];   // [name, team (= TL first name), role]
+var _slaTLCache = {};
+function _slaTok(n){
+  return String(n||'').toLowerCase().replace(/['’`]/g,'').replace(/[^a-z\s]/g,' ').split(/\s+/)
+    .filter(function(t){ return t && ['bin','binti','bte','bt','b','bn'].indexOf(t)<0; });
+}
+function _slaShortName(n){ return String(n||'').split(/\s+(?:bin|binti)\s+/i)[0].trim(); }
+function _slaMatchStaff(agentName){
+  var a=_slaTok(agentName); if(!a.length) return null;
+  var best=null, bestLen=0;
+  _slaStaff.forEach(function(s){
+    var t=_slaTok(s[0]);
+    var sh=a.length<=t.length?a:t, lg=a.length<=t.length?t:a;
+    if(sh.length<2) return;
+    for(var i=0;i<sh.length;i++){ if(lg.indexOf(sh[i])<0) return; }
+    if(sh.length>bestLen){ best=s; bestLen=sh.length; }
+  });
+  return best;
+}
+function _slaTLName(team){
+  var tk=String(team||'').toLowerCase(), hit=null;
+  if(tk==='clement') return 'Lim Han Kit';   // team head (Assistant Manager)
+  _slaStaff.forEach(function(s){
+    if((s[2]==='Team Leader'||s[2]==='Assistant Manager') && _slaTok(s[0])[0]===tk) hit=s;
+  });
+  return hit?_slaShortName(hit[0]):'';
+}
+function slaTLOf(agentName){
+  if(_slaTLCache.hasOwnProperty(agentName)) return _slaTLCache[agentName];
+  var st=_slaMatchStaff(agentName), tl='';
+  if(st && st[1]!=='Suffian' && st[1]!=='Owner') tl=_slaTLName(st[1]);
+  _slaTLCache[agentName]=tl; return tl;
+}
+async function slaLoadStaff(){
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/staff?select=name,team,staff_role',{headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}});
+    if(!r.ok) return;
+    var rows=await r.json();
+    if(!Array.isArray(rows)||rows.length<10) return;
+    _slaStaff=rows.map(function(x){return [x.name||'',x.team||'',x.staff_role||''];});
+    _slaTLCache={};
+    if(typeof renderCaseSLA==='function') renderCaseSLA();
+  }catch(e){ console.warn('SLA staff load failed:',e.message); }
+}
+function slaTLAggregate(f){
+  var m={};
+  f.forEach(function(r){
+    var tl=slaTLOf(r.agent)||'(No TL — managers / unmatched)';
+    var o=m[tl]||(m[tl]={tl:tl,agents:{},total:0,open:0,w3:0,w5:0,w10:0});
+    o.agents[r.agent]=1; o.total++;
+    var stt=String(r.status||'').trim();
+    var closed=stt==='Closed'||stt==='Closed > Closed';
+    if(!closed) o.open++;
+    if(closed&&r.days<=3)  o.w3++;
+    if(closed&&r.days<=5)  o.w5++;
+    if(closed&&r.days<=10) o.w10++;
+  });
+  var rows=Object.values(m).map(function(o){ o.n=Object.keys(o.agents).length; return o; });
+  rows.sort(function(a,b){
+    var an=a.tl.charAt(0)==='(', bn=b.tl.charAt(0)==='(';
+    if(an!==bn) return an?1:-1;
+    return (b.w3/b.total)-(a.w3/a.total);
+  });
+  return rows;
+}
+function exportSLATLTable(format){
+  var f=window._slaCurrentFiltered||[];
+  if(!f.length){ alert('No data to export — adjust your filters first.'); return; }
+  var rows=slaTLAggregate(f).map(function(o){
+    return {'TL':o.tl,'Agents':o.n,'Total':o.total,'Open':o.open,'<=3 Days':o.w3,'<=5 Days':o.w5,'<=10 Days':o.w10,
+      'Remaining':o.total-o.w10,'3-Day %':o.total?(o.w3/o.total*100).toFixed(2)+'%':'0.00%'};
+  });
+  var ws=XLSX.utils.json_to_sheet(rows), wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'TL SLA');
+  XLSX.writeFile(wb, 'TL_SLA_Performance_'+new Date().toISOString().slice(0,10)+(format==='csv'?'.csv':'.xlsx'), {bookType:format});
+}
+
 function handleSLAImport(input){
   var file = input.files[0];
   if(!file) return;
@@ -6018,6 +6098,7 @@ function exportSLAAgentTable(format){
     var p3 = ag.total>0 ? (ag.w3/ag.total*100).toFixed(2)+'%' : '0.00%';
     return {
       'Agent': ag.agent,
+      'TL': slaTLOf(ag.agent)||'-',
       'Total': ag.total,
       'Open': ag.open,
       '<=3 Days': ag.w3,
@@ -6052,7 +6133,7 @@ function renderCaseSLA(){
     if(dto && r.date>dto) return false;
     if(sf && r.status!==sf) return false;
     if(dv && (r.division||'')!==dv) return false;
-    if(q && !r.agent.toLowerCase().includes(q)) return false;
+    if(q && !r.agent.toLowerCase().includes(q) && !(slaTLOf(r.agent)||'').toLowerCase().includes(q)) return false;
     return true;
   });
   // "Case Division" dropdown (e.g. "Operation Department > Call"), with case counts for the
@@ -6147,11 +6228,11 @@ function renderCaseSLA(){
   });
   var agRows=Object.values(agMap);
   agRows.sort(function(a,b){
-    var keys=['agent','total','w3','w5','w10','remain','pct3','open'];
+    var keys=['agent','total','w3','w5','w10','remain','pct3','open','tl'];
     var k=keys[_slaSortCol];
-    var av=k==='agent'?a.agent:k==='remain'?(a.total-a.w10):k==='pct3'?(a.w3/a.total):a[k];
-    var bv=k==='agent'?b.agent:k==='remain'?(b.total-b.w10):k==='pct3'?(b.w3/b.total):b[k];
-    if(k==='agent') return _slaSortDir*(av<bv?-1:av>bv?1:0);
+    var av=k==='agent'?a.agent:k==='tl'?(slaTLOf(a.agent)||'~'):k==='remain'?(a.total-a.w10):k==='pct3'?(a.w3/a.total):a[k];
+    var bv=k==='agent'?b.agent:k==='tl'?(slaTLOf(b.agent)||'~'):k==='remain'?(b.total-b.w10):k==='pct3'?(b.w3/b.total):b[k];
+    if(k==='agent'||k==='tl') return _slaSortDir*(av<bv?-1:av>bv?1:0);
     return _slaSortDir*(av-bv);
   });
   var tb=document.getElementById('slaAgentBody');
@@ -6166,7 +6247,7 @@ function renderCaseSLA(){
       tr.style.borderBottom='1px solid var(--border)';
       tr.onmouseover=function(){this.style.background='var(--row-hover)';};
       tr.onmouseout=function(){this.style.background='';};
-      [[ag.agent,'var(--text)','left'],[ag.total.toLocaleString(),'var(--text)','right'],
+      [[ag.agent,'var(--text)','left'],[slaTLOf(ag.agent)||'—','#93c5fd','left'],[ag.total.toLocaleString(),'var(--text)','right'],
        [ag.open>0?ag.open.toLocaleString():'-',ag.open>0?'#fb923c':'var(--text3)','right'],
        [ag.w3.toLocaleString(),'#34d399','right'],[ag.w5.toLocaleString(),'#60a5fa','right'],
        [ag.w10.toLocaleString(),'#fbbf24','right'],[rem.toLocaleString(),rem>0?'#f87171':'var(--text3)','right'],
@@ -6175,7 +6256,7 @@ function renderCaseSLA(){
         var td=document.createElement('td');
         td.textContent=d[0];
         td.style.cssText='padding:7px 10px;color:'+d[1]+';text-align:'+d[2]+';font-size:12px;';
-        if(di===7) td.style.fontWeight='700';
+        if(di===8) td.style.fontWeight='700';
         if(di===0){
           td.style.cursor='pointer';
           td.style.textDecoration='underline dotted';
@@ -6185,6 +6266,30 @@ function renderCaseSLA(){
         tr.appendChild(td);
       });
       tb.appendChild(tr);
+    });
+  }
+  var tlb=document.getElementById('slaTLBody');
+  if(tlb){
+    tlb.innerHTML='';
+    slaTLAggregate(f).forEach(function(o,i){
+      var isNo=o.tl.charAt(0)==='(';
+      var p=o.total?o.w3/o.total*100:0;
+      var pCol=p>=95?'#34d399':p>=88?'#fbbf24':'#f87171';
+      var rem=o.total-o.w10;
+      var tr=document.createElement('tr');
+      tr.style.borderBottom='1px solid var(--border)';
+      tr.onmouseover=function(){this.style.background='var(--row-hover)';};
+      tr.onmouseout=function(){this.style.background='';};
+      [[isNo?'':(i+1),'var(--text2)','center'],[o.tl,isNo?'var(--text3)':'#93c5fd','left'],[o.n,'var(--text2)','right'],
+       [o.total.toLocaleString(),'var(--text)','right'],[o.open>0?o.open.toLocaleString():'-',o.open>0?'#fb923c':'var(--text3)','right'],
+       [o.w3.toLocaleString(),'#34d399','right'],[o.w5.toLocaleString(),'#60a5fa','right'],[o.w10.toLocaleString(),'#fbbf24','right'],
+       [rem.toLocaleString(),rem>0?'#f87171':'var(--text3)','right'],[o.total?p.toFixed(2)+'%':'—',isNo?'var(--text3)':pCol,'right']
+      ].forEach(function(d,di){
+        var td=document.createElement('td'); td.textContent=d[0];
+        td.style.cssText='padding:8px 10px;color:'+d[1]+';text-align:'+d[2]+';font-size:12px;'+((di===1||di===9)&&!isNo?'font-weight:700;':'');
+        tr.appendChild(td);
+      });
+      tlb.appendChild(tr);
     });
   }
   st('slaFootTotal',total.toLocaleString()); st('slaFootOpen',open.toLocaleString());
@@ -8721,6 +8826,35 @@ checkSession();
     </div>
   </div>
 
+  <!-- TL performance (based on their team's issue SLA) -->
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-wrap:wrap;gap:8px;">
+      <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-user-star" style="color:#93c5fd;margin-right:6px;"></i>TL Performance — by team issue SLA</div>
+      <div style="display:flex;gap:8px;">
+        <button onclick="exportSLATLTable('csv')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;"><i class="ti ti-file-text"></i> CSV</button>
+        <button onclick="exportSLATLTable('xlsx')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;"><i class="ti ti-file-spreadsheet"></i> Excel</button>
+      </div>
+    </div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:10px;">Each TL's score covers all cases handled by the agents in their team, using the filters above. Ranked by 3-Day % (closed within 3 days ÷ total cases).</div>
+    <div style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <thead><tr style="border-bottom:2px solid var(--border2);">
+          <th style="padding:7px 10px;text-align:center;font-size:10px;text-transform:uppercase;color:var(--text3);width:40px;">#</th>
+          <th style="padding:7px 10px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);">TL</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:var(--text3);">Agents</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:var(--text3);">Total</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#fb923c;">Open</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#34d399;">≤3 Days</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#60a5fa;">≤5 Days</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#fbbf24;">≤10 Days</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#f87171;">Remaining</th>
+          <th style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#34d399;">3-Day %</th>
+        </tr></thead>
+        <tbody id="slaTLBody"></tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- Agent SLA table -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
@@ -8736,6 +8870,7 @@ checkSession();
         <thead>
           <tr style="border-bottom:2px solid var(--border2);">
             <th onclick="sortSLATable(0)" style="padding:7px 10px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);cursor:pointer;user-select:none;">Agent ↕</th>
+            <th onclick="sortSLATable(8)" style="padding:7px 10px;text-align:left;font-size:10px;text-transform:uppercase;color:#93c5fd;cursor:pointer;user-select:none;">TL ↕</th>
             <th onclick="sortSLATable(1)" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:var(--text3);cursor:pointer;user-select:none;">Total ↕</th>
             <th onclick="sortSLATable(7)" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#fb923c;cursor:pointer;user-select:none;">Open ↕</th>
             <th onclick="sortSLATable(2)" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#34d399;cursor:pointer;user-select:none;">≤3 Days ↕</th>
@@ -8749,6 +8884,7 @@ checkSession();
         <tfoot>
           <tr style="border-top:2px solid var(--border2);background:var(--bg3);">
             <td style="padding:7px 10px;font-weight:700;color:#3b82f6;">Grand Total</td>
+            <td></td>
             <td id="slaFootTotal" style="padding:7px 10px;text-align:right;font-weight:700;color:var(--text);"></td>
             <td id="slaFootOpen" style="padding:7px 10px;text-align:right;font-weight:700;color:#fb923c;"></td>
             <td id="slaFoot3d" style="padding:7px 10px;text-align:right;font-weight:700;color:#34d399;"></td>
