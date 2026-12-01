@@ -616,6 +616,7 @@ ON CONFLICT (id) DO NOTHING;</code></div>
   <button class="tab-btn" onclick="switchTab('attendance')" id="tab-attendance"><i class="ti ti-clock-hour-4" style="margin-right:5px;"></i>Attendance</button>
   <button class="tab-btn" onclick="switchTab('livechat')" id="tab-livechat"><i class="ti ti-message-circle" style="margin-right:5px;"></i>Livechat</button>
   <button class="tab-btn" onclick="switchTab('csat')" id="tab-csat"><i class="ti ti-mood-smile" style="margin-right:5px;"></i>CSAT</button>
+  <button class="tab-btn" onclick="switchTab('scorecard')" id="tab-scorecard"><i class="ti ti-trophy" style="margin-right:5px;"></i>TL Scorecard</button>
 </div>
 </div>
 
@@ -4734,6 +4735,9 @@ function switchTab(tab){
       if(el) el.scrollIntoView({behavior:'smooth', block:'start'});
     }, 100);
   }
+  if(tab==='scorecard'){
+    scInit();
+  }
   if(tab==='csat'){
     csFillMonths(); csRender();
     loadCSATFromSupabase();
@@ -4916,18 +4920,20 @@ async function csImport(inp){
     var wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
     var ws=wb.Sheets['Daily CSAT']||wb.Sheets[wb.SheetNames[0]];
     var rows=XLSX.utils.sheet_to_json(ws,{defval:null});
-    var mo={}, tg={};
+    var mo={}, tg={}, dl={};
     rows.forEach(function(r){
       var d=r['Date']; if(!(d instanceof Date)) return;
       var mk=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
       var nm=String(r['Username']||'').replace(/^\s*CC[\s._-]+/i,'').replace(/\s+/g,' ').trim(); if(!nm) return;
       var g=mo[mk]||(mo[mk]={}), a=g[nm]||(g[nm]=[nm,0,0,0,0,0,0,0]);
+      var dk=mk+'-'+String(d.getDate()).padStart(2,'0'), da=(dl[mk]||(dl[mk]={}))[dk]||(dl[mk][dk]=[]), dr=da.filter(function(x){return x[0]===nm;})[0]; if(!dr){ dr=[nm,0,0,0,0,0,0,0]; da.push(dr); }
+      ['Total Case','Total CSAT Serve','CSAT Response','Total Score 1','Total Score 2','Total Score 3','Total Score 4'].forEach(function(k,i){ dr[i+1]+=Number(r[k])||0; });
       ['Total Case','Total CSAT Serve','CSAT Response','Total Score 1','Total Score 2','Total Score 3','Total Score 4'].forEach(function(k,i){ a[i+1]+=Number(r[k])||0; });
       tg[mk]={sat:Number(r['Target CSAT Satisfaction'])||0.8,score:Number(r['Target CSAT Score'])||3.5,resp:csData[mk]&&csData[mk].t?csData[mk].t.resp:0};
     });
     var months=Object.keys(mo).filter(function(m){return m>='2025-01';}).sort();
     if(!months.length) throw new Error('No dated rows found in the Daily CSAT sheet');
-    var body=months.map(function(m){ return {month:m,data:{a:Object.values(mo[m]),t:tg[m]}}; });
+    var body=months.map(function(m){ return {month:m,data:{a:Object.values(mo[m]),t:tg[m],d:dl[m]}}; });
     var h=sbHeaders(true); h['Prefer']='resolution=merge-duplicates,return=minimal';
     var res=await fetch(SUPABASE_URL+'/rest/v1/cc_csat_data?on_conflict=month',{method:'POST',headers:h,body:JSON.stringify(body)});
     if(!res.ok) throw new Error('Save failed ('+res.status+') — only editors can import');
@@ -4935,6 +4941,145 @@ async function csImport(inp){
     alert('CSAT imported: '+months.length+' months ('+csMLabel(months[0])+' – '+csMLabel(months[months.length-1])+').');
   }catch(e){ alert('Import failed: '+e.message); }
   btn.disabled=false; inp.value='';
+}
+
+/* ══ TL SCORECARD ══ */
+var _sc={mode:'month',staffReady:false,statusCache:{},ctx:null};
+function scISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function scWeekStart(iso){ var d=new Date(iso+'T00:00:00'); var w=(d.getDay()+6)%7; d.setDate(d.getDate()-w); return scISO(d); }
+function scAddDays(iso,n){ var d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return scISO(d); }
+function scDatesIn(a,b){ var o=[],d=a; while(d<=b&&o.length<400){ o.push(d); d=scAddDays(d,1); } return o; }
+function scInit(){
+  var ds=Object.keys(allData||{}).sort(), last=ds.length?ds[ds.length-1]:scISO(new Date());
+  var dsel=document.getElementById('scDay'); if(!dsel.value) dsel.value=last;
+  var ms={}; ds.forEach(function(d){ms[d.slice(0,7)]=1;}); csMonths().forEach(function(m){ms[m]=1;});
+  var keys=Object.keys(ms).sort().reverse(), sel=document.getElementById('scMonth'), pv=sel.value;
+  sel.innerHTML=keys.map(function(m){return '<option value="'+m+'">'+csMLabel(m)+'</option>';}).join('');
+  sel.value=keys.indexOf(pv)>=0?pv:keys[0];
+  if(!document.getElementById('scFrom').value){ document.getElementById('scFrom').value=scAddDays(last,-6); document.getElementById('scTo').value=last; }
+  scPreset(_sc.mode,true);
+}
+function scPreset(m,noRender){
+  _sc.mode=m;
+  ['day','week','month','custom'].forEach(function(k){ var b=document.getElementById('scp_'+k); if(b) b.classList.toggle('active',k===m); });
+  document.getElementById('scDay').style.display=(m==='day'||m==='week')?'':'none';
+  document.getElementById('scWeekWrap').style.display=m==='week'?'':'none';
+  document.getElementById('scMonth').style.display=m==='month'?'':'none';
+  document.getElementById('scCustomWrap').style.display=m==='custom'?'':'none';
+  if(!noRender) scRender();
+}
+function scShift(n){ var e=document.getElementById('scDay'); e.value=scAddDays(e.value,7*n); scRender(); }
+function scRange(){
+  var m=_sc.mode, d=document.getElementById('scDay').value;
+  if(m==='day') return [d,d];
+  if(m==='week'){ var s=scWeekStart(d); return [s,scAddDays(s,6)]; }
+  if(m==='month'){ var mo=document.getElementById('scMonth').value; var e=new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate(); return [mo+'-01',mo+'-'+String(e).padStart(2,'0')]; }
+  var a=document.getElementById('scFrom').value, b=document.getElementById('scTo').value; return a<=b?[a,b]:[b,a];
+}
+function scKey(name){ var s=_slaMatchStaff(name); return s?s[0]:null; }
+function scGet(map,k,tl){ return map[k]||(map[k]={name:k,tl:tl,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0}); }
+async function scRender(){
+  if(!_sc.staffReady){ await attSumEnsureData(''); _sc.staffReady=!!_attSum.staff; }
+  var rg=scRange(), from=rg[0], to=rg[1], dates=scDatesIn(from,to);
+  document.getElementById('scWeekLbl').textContent=_sc.mode==='week'?from+' → '+to:'';
+  document.getElementById('scPeriod').textContent=(from===to?from:from+' → '+to);
+  var staff=_attSum.staff||_slaStaff.map(function(s,i){return {id:-i-1,name:s[0],team:s[1],staff_role:s[2]};});
+  var floor=_attSum.floor||{}, ag={};
+  staff.forEach(function(s){
+    if(s.staff_role!=='Inbound Agent'&&s.staff_role!=='New Agent') return;
+    var tl=_slaTLName(s.team); if(!tl) return;
+    scGet(ag,s.name,tl).id=s.id;
+  });
+  // calls + AHT
+  dates.forEach(function(d){ var day=allData[d]; if(!day||!day.agents) return;
+    day.agents.forEach(function(a){ var k=scKey(String(a.name||'').replace(/^CC[\s._-]+/i,'').replace(/\s*\(\d+\)\s*$/,'')); if(!k||!ag[k]) return; var n=a.inbound||0; ag[k].calls+=n; ag[k].ahtW+=(a.aht_s||0)*n; }); });
+  // Issue SLA + cases
+  var dset={}; dates.forEach(function(d){dset[d]=1;});
+  slaData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(!k||!ag[k]) return; var o=ag[k]; o.sla++; var t=String(r.status||'').trim(); if((t==='Closed'||t==='Closed > Closed')&&r.days<=3) o.sla3++; });
+  cdData.forEach(function(r){ if(!dset[r.date]) return; var k=scKey(r.agent); if(k&&ag[k]) ag[k].cases++; });
+  // attendance (CC Schedule synced)
+  var months={}; dates.forEach(function(d){months[d.slice(0,7)]=1;});
+  var attOK=true;
+  for(var mo in months){
+    await attSumEnsureData(mo); if(_attSum.err){ attOK=false; break; }
+    attSumCompute(mo,from,to).forEach(function(o){ var k=o.name; if(!ag[k]) return; ag[k].sched+=o.scheduled; ag[k].pres+=o.present; ag[k].late+=o.late; ag[k].mc+=o.mc; ag[k].attOn=true; });
+  }
+  // adherence from agent_status_log (breaks within allowance)
+  var adhOK=false;
+  try{
+    var ck=from+'|'+to;
+    if(!_sc.statusCache[ck]) _sc.statusCache[ck]=await attSumFetch('agent_status_log?select=staff_id,day,status,started_at,ended_at&day=gte.'+from+'&day=lte.'+to+'&limit=20000');
+    var byId={}; staff.forEach(function(s){byId[s.id]=s.name;});
+    var sd={};
+    _sc.statusCache[ck].forEach(function(r){
+      var nm=byId[r.staff_id]; if(!nm||!ag[nm]) return;
+      var mins=(new Date(r.ended_at)-new Date(r.started_at))/60000; if(!(mins>=0)) return;
+      var key=nm+'|'+r.day, o=sd[key]||(sd[key]={nm:nm,meal:0,sb:0,acw:0,any:false}), s=String(r.status||'');
+      if(/^Meal Break/i.test(s)){ o.meal+=mins; o.any=true; }
+      else if(/^Short Break/i.test(s)){ o.sb+=mins; o.any=true; }
+      else if(/^Call Back|^ACW/i.test(s)){ o.acw+=mins; o.any=true; }
+    });
+    Object.values(sd).forEach(function(o){ if(!o.any) return; adhOK=true; var a=ag[o.nm]; a.adhN++; if(o.meal<=60.5&&o.sb<=20.5&&o.acw<=15.5) a.adhOK++; });
+  }catch(e){ console.warn('adherence load',e.message); }
+  // CSAT (daily where available, otherwise full-month totals)
+  var csatPartial=false, csatMonthly=false;
+  Object.keys(months).forEach(function(mo){
+    var row=csData[mo]; if(!row) return;
+    var useDaily=row.d, fullMonth=(from<=mo+'-01' && to>=mo+'-'+String(new Date(+mo.slice(0,4),+mo.slice(5,7),0).getDate()).padStart(2,'0'));
+    var recs=[];
+    if(useDaily){ dates.forEach(function(d){ if(d.slice(0,7)===mo&&row.d[d]) recs=recs.concat(row.d[d]); }); }
+    else if(fullMonth){ recs=row.a||[]; csatMonthly=true; }
+    else csatPartial=true;
+    recs.forEach(function(r){ var k=scKey(r[0]); if(!k||!ag[k]) return; var o=ag[k]; o.cv+=r[2]; o.cr+=r[3]; o.cs+=r[6]+r[7]; o.ct+=r[4]+2*r[5]+3*r[6]+4*r[7]; o.csOn=true; });
+  });
+  var agents=Object.values(ag).filter(function(o){ return floor[o.id]!=='training'||o.calls||o.sla; });
+  function fin(o){
+    o.aht=o.calls?o.ahtW/o.calls:null; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
+    o.attp=o.sched?o.pres/o.sched:null; o.adh=o.adhN?o.adhOK/o.adhN:null;
+    o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
+  }
+  var tm={}; agents.forEach(function(o){ var t=tm[o.tl]||(tm[o.tl]={name:o.tl,tl:o.tl,n:0,calls:0,ahtW:0,cases:0,sla:0,sla3:0,sched:0,pres:0,late:0,mc:0,adhOK:0,adhN:0,cv:0,cr:0,cs:0,ct:0});
+    t.n++; ['calls','ahtW','cases','sla','sla3','sched','pres','late','mc','adhOK','adhN','cv','cr','cs','ct'].forEach(function(k){t[k]+=o[k];}); });
+  var tls=Object.values(tm).map(fin).sort(function(a,b){return a.name.localeCompare(b.name);});
+  var sel=document.getElementById('scTL'), pv=sel.value;
+  sel.innerHTML='<option value="">All TL</option>'+tls.map(function(t){return '<option>'+escapeHtml(t.name)+'</option>';}).join(''); sel.value=pv;
+  var list=agents.map(fin).filter(function(o){return !pv||o.tl===pv;}).sort(function(a,b){return a.tl.localeCompare(b.tl)||a.name.localeCompare(b.name);});
+  var T=csTargets(csMonths().filter(function(m){return m<=to.slice(0,7);}));
+  function c(v,g,a){ return v==null?'var(--text3)':v>=g?'#34d399':v>=a?'#fbbf24':'#f87171'; }
+  var th='padding:6px 8px;font-size:9px;text-transform:uppercase;color:var(--text3);text-align:right;white-space:nowrap;';
+  var head='<th style="'+th+'text-align:left;">Name</th>'+['Attendance','Late','MC','Adherence','Calls','AHT','Issue SLA ≤3d','Cases / Calls','CSAT Satisf.','CSAT Resp. rate'].map(function(h){return '<th style="'+th+'">'+h+'</th>';}).join('');
+  function td(t,col,bold){ return '<td style="padding:6px 8px;text-align:right;color:'+(col||'var(--text)')+';'+(bold?'font-weight:700;':'')+'">'+t+'</td>'; }
+  function pct(v){ return v==null?'—':(v*100).toFixed(1)+'%'; }
+  function row(o,first){
+    return '<tr style="border-bottom:1px solid var(--border);">'+first
+     +td(pct(o.attp),c(o.attp,.95,.9),1)+td(o.attOn?o.late:'—',o.late?'#fbbf24':'var(--text3)')+td(o.attOn?o.mc:'—',o.mc?'#facc15':'var(--text3)')
+     +td(pct(o.adh),c(o.adh,.9,.8),1)+td(o.calls.toLocaleString())+td(o.aht==null?'—':Math.round(o.aht)+'s')
+     +td(pct(o.sla3p),c(o.sla3p,.95,.88),1)+td(pct(o.cpp))
+     +td(pct(o.sat),c(o.sat,T.sat,T.sat*.95),1)+td(pct(o.rr),T.resp?c(o.rr,T.resp,T.resp*.95):'var(--text)')+'</tr>';
+  }
+  var shown=tls.filter(function(t){return !pv||t.name===pv;});
+  document.getElementById('scTeamBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
+    +shown.map(function(t){ return row(t,'<td style="padding:6px 8px;color:#93c5fd;font-weight:700;cursor:pointer;text-decoration:underline dotted;" data-k="'+escapeHtml(t.name)+'" onclick="document.getElementById(\'scTL\').value=this.dataset.k;scRender()">'+escapeHtml(t.name)+' <span style="color:var(--text3);font-weight:400;">('+t.n+')</span></td>'); }).join('')+'</tbody></table>';
+  document.getElementById('scAgentBody').innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:1px solid var(--border2);">'+head+'</tr></thead><tbody>'
+    +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
+  var notes=['Attendance = days present ÷ rostered work days (CC Schedule roster; staff still in training are excluded; Late = first login after shift start + 60s).',
+    'Adherence = share of staff-days whose logged breaks stayed within allowance (Meal ≤60 min, Short Break ≤20 min, Call Back/ACW ≤15 min). Based on the Agent Status log, which only started on 24 Nov 2026'+(adhOK?'':' — no status data in this period')+'.',
+    'Issue SLA = cases closed within 3 days ÷ all cases. Cases / Calls = cases created ÷ inbound calls received. AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
+  if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
+  if(csatPartial) notes.push('⚠ CSAT shows "—" for part of this period: daily CSAT is not loaded yet. Open the CSAT tab and click “Import CSAT xlsx” once to load it.');
+  else if(csatMonthly) notes.push('CSAT for some months is the full-month figure (daily CSAT not loaded yet).');
+  document.getElementById('scNote').innerHTML=notes.map(function(n){return '• '+escapeHtml(n);}).join('<br>');
+  _sc.ctx={tls:shown,list:list,from:from,to:to};
+}
+function scExport(format){
+  var c=_sc.ctx; if(!c) return;
+  var H=['Name','TL','Attendance %','Late','MC','Adherence %','Calls','AHT (s)','Issue SLA ≤3d %','Cases/Calls %','CSAT Satisfaction %','CSAT Response rate %'];
+  function p(v){return v==null?'':+(v*100).toFixed(2);}
+  function r(o){ return [o.name,o.tl,p(o.attp),o.late,o.mc,p(o.adh),o.calls,o.aht==null?'':Math.round(o.aht),p(o.sla3p),p(o.cpp),p(o.sat),p(o.rr)]; }
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.tls.map(r))),'TL');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([H].concat(c.list.map(r))),'Agents');
+  XLSX.writeFile(wb,'TL_Scorecard_'+c.from+'_to_'+c.to+(format==='csv'?'.csv':'.xlsx'),{bookType:format});
 }
 
 function toggleSidebar(){
@@ -8032,7 +8177,7 @@ function attSumBuildMonthSel(){
   sel.innerHTML=h||'<option value="">No data yet</option>';
   if(cur && ms.indexOf(cur)>=0) sel.value=cur; else if(ms.length) sel.value=ms[0];
 }
-function attSumCompute(month){
+function attSumCompute(month,rFrom,rTo){
   var staff=_attSum.staff||[], sched=_attSum.sched[month]||[], hasSched=sched.length>0;
   var byStaffDay={}; sched.forEach(function(r){ (byStaffDay[r.staff_id]||(byStaffDay[r.staff_id]={}))[r.day]=r.shift; });
   var dim=new Date(+month.slice(0,4), +month.slice(5,7), 0).getDate();
@@ -8047,6 +8192,7 @@ function attSumCompute(month){
     for(var d=1; d<=dim; d++){
       var date=month+'-'+String(d).padStart(2,'0');
       var code=(byStaffDay[sf.id]||{})[d]||'';
+      if(rFrom && (date<rFrom||date>rTo)) continue;
       if(code==='MC'){ o.mc++; o.mcDays.push(date); any=true; }
       else if(ATT_LEAVE_CODES[code]){ o.leave+=ATT_LEAVE_CODES[code]; o.leaveDays.push({date:date,code:code}); any=true; }
       var dayData=attendanceData[date]; if(!dayData) continue;      // only judge days that have imported logins
@@ -9910,6 +10056,34 @@ checkSession();
     </div>
   </div><!-- end #attAgentView -->
 </div><!-- end #content-attendance -->
+
+<div class="tab-content" id="content-scorecard">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px;">
+    <div>
+      <div style="font-size:16px;font-weight:700;color:var(--text);"><i class="ti ti-trophy" style="color:#fbbf24;margin-right:8px;"></i>TL Scorecard</div>
+      <div id="scPeriod" style="font-size:11px;color:var(--text3);margin-top:2px;"></div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button class="fpreset" onclick="scExport('xlsx')"><i class="ti ti-download"></i> Excel</button>
+      <button class="fpreset" onclick="scExport('csv')"><i class="ti ti-file-text"></i> CSV</button>
+    </div>
+  </div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+    <span style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#64748b;margin-right:4px;">Period</span>
+    <button class="fpreset" id="scp_day" onclick="scPreset('day')">Day</button>
+    <button class="fpreset" id="scp_week" onclick="scPreset('week')">Week</button>
+    <button class="fpreset" id="scp_month" onclick="scPreset('month')">Month</button>
+    <button class="fpreset" id="scp_custom" onclick="scPreset('custom')">Custom</button>
+    <input type="date" id="scDay" onchange="scRender()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:5px 8px;font-size:12px;">
+    <span id="scWeekWrap" style="display:none;"><button class="fpreset" onclick="scShift(-1)">‹</button> <span id="scWeekLbl" style="font-size:12px;color:var(--text2);"></span> <button class="fpreset" onclick="scShift(1)">›</button></span>
+    <select id="scMonth" onchange="scRender()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;"></select>
+    <span id="scCustomWrap" style="display:none;"><input type="date" id="scFrom" onchange="scRender()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:5px 8px;font-size:12px;"> – <input type="date" id="scTo" onchange="scRender()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:5px 8px;font-size:12px;"></span>
+    <select id="scTL" onchange="scRender()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:7px;color:var(--text);padding:6px 12px;font-size:12px;margin-left:8px;"><option value="">All TL</option></select>
+  </div>
+  <div class="card" style="margin-bottom:14px;"><div style="font-size:12px;font-weight:600;margin-bottom:8px;"><i class="ti ti-user-star" style="color:#93c5fd;"></i> TL performance <span style="font-weight:400;color:var(--text3);">(click a TL for agent detail)</span></div><div style="overflow-x:auto;" id="scTeamBody"></div></div>
+  <div class="card"><div style="font-size:12px;font-weight:600;margin-bottom:8px;"><i class="ti ti-users"></i> Agents</div><div style="overflow-x:auto;" id="scAgentBody"></div>
+  <div id="scNote" style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.5;"></div></div>
+</div>
 
 <div class="tab-content" id="content-csat">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px;">
