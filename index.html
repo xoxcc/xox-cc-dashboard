@@ -7805,7 +7805,7 @@ function attMonthChange(){
 var ATT_LATE_GRACE_S = 60;
 var ATT_WORK_SHIFTS = {M:'08:00',MO:'08:00',LCM:'08:00',MD:'10:00',LCMD:'10:00',E:'11:00',A:'11:00',LCE:'13:00'};
 var ATT_LEAVE_CODES = {AL:1,RL:1,EL:1,UL:1,CL:1,'E-H1AL':.5,'E-H2AL':.5,'M-H1AL':.5,'M-H2AL':.5};
-var _attSum = {staff:null, sched:{}, err:'', rows:[], tlRows:[]};
+var _attSum = {staff:null, sched:{}, err:'', rows:[], tlRows:[], floor:null};
 
 async function attSumFetch(path){
   var r=await fetch(SUPABASE_URL+'/rest/v1/'+path,{headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}});
@@ -7819,6 +7819,13 @@ async function attSumEnsureData(month){
       var st=await attSumFetch('staff?select=id,name,cx,team,staff_role');
       if(!Array.isArray(st)||!st.length) throw new Error('staff table not readable for this login');
       _attSum.staff=st;
+    }
+    if(!_attSum.floor){
+      // "floor start" date per staff id (training before that is not counted for lateness) — stored in app_settings.floor_start_dates
+      try{
+        var fr=await attSumFetch('app_settings?select=value&key=eq.floor_start_dates');
+        _attSum.floor = (fr&&fr[0]&&fr[0].value) ? JSON.parse(fr[0].value) : {};
+      }catch(e2){ _attSum.floor={}; }
     }
     if(month && !_attSum.sched[month]){
       var mk=month.slice(0,4)+'-'+(+month.slice(5,7));
@@ -7846,7 +7853,8 @@ function attSumCompute(month){
   staff.forEach(function(sf){
     if(sf.staff_role==='Senior Manager') return;
     var ext=sf.cx?String(sf.cx):'';
-    var o={id:sf.id,name:sf.name,ext:ext,tl:slaTLOf(sf.name)||'',scheduled:0,present:0,late:0,lateS:0,mc:0,leave:0,lateDays:[],mcDays:[],leaveDays:[],evalDays:0};
+    var floorStart=(_attSum.floor||{})[sf.id]||'';
+    var o={id:sf.id,name:sf.name,ext:ext,floorStart:floorStart,tl:slaTLOf(sf.name)||'',scheduled:0,present:0,late:0,lateS:0,mc:0,leave:0,lateDays:[],mcDays:[],leaveDays:[],evalDays:0};
     var any=false;
     for(var d=1; d<=dim; d++){
       var date=month+'-'+String(d).padStart(2,'0');
@@ -7854,6 +7862,7 @@ function attSumCompute(month){
       if(code==='MC'){ o.mc++; o.mcDays.push(date); any=true; }
       else if(ATT_LEAVE_CODES[code]){ o.leave+=ATT_LEAVE_CODES[code]; o.leaveDays.push({date:date,code:code}); any=true; }
       var dayData=attendanceData[date]; if(!dayData) continue;      // only judge days that have imported logins
+      if(floorStart && date<floorStart) continue;                   // still in training — not expected on the floor
       var ss=ext?dayData.filter(function(x){return String(x.ext)===ext;}).sort(function(a,b){return a.loginAt.localeCompare(b.loginAt);}):[];
       var startStr=ATT_WORK_SHIFTS[code]||'', startSec=null;
       if(startStr) startSec=(+startStr.slice(0,2))*3600+(+startStr.slice(3,5))*60;
@@ -7884,7 +7893,7 @@ async function attSumRender(){
   if(note){
     var hasS=(_attSum.sched[month]||[]).length>0;
     note.innerHTML = _attSum.err ? '<span style="color:#f87171;">Could not load CC Schedule data ('+cdEsc(_attSum.err)+') — lateness/MC unavailable.</span>'
-      : (hasS ? 'Synced with CC Schedule: rostered shift start, MC and leave come from the roster. Late = first login more than '+ATT_LATE_GRACE_S+'s after shift start. Only days with imported logins are counted.'
+      : (hasS ? 'Synced with CC Schedule: rostered shift start, MC and leave come from the roster. Late = first login more than '+ATT_LATE_GRACE_S+'s after shift start. Only days with imported logins are counted; days before a staff member\'s floor start date (training) are excluded.'
               : '<span style="color:#fbbf24;">No CC Schedule roster for this month — shift is inferred from first login, MC / leave not available.</span>');
   }
   var all=attSumCompute(month);
@@ -7960,9 +7969,28 @@ function attSumOpenAgent(id){
     +o.lateDays.map(function(l){return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 4px;color:var(--text);">'+l.date+'</td><td style="padding:6px 4px;color:var(--text2);">'+cdEsc(l.shift)+'</td><td style="padding:6px 4px;text-align:right;color:var(--text2);">'+l.start+'</td><td style="padding:6px 4px;text-align:right;color:var(--text);">'+l.login+'</td><td style="padding:6px 4px;text-align:right;color:#fbbf24;font-weight:700;">'+Math.round(l.lateS/60)+' min</td></tr>';}).join('')+'</tbody></table>'
     :'<div style="color:var(--text3);font-size:12px;margin-bottom:16px;">No late logins.</div>';
   h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">MC dates</div>'+(o.mcDays.length?'<div style="font-size:12px;color:#facc15;margin-bottom:16px;">'+o.mcDays.join(', ')+'</div>':'<div style="color:var(--text3);font-size:12px;margin-bottom:16px;">None.</div>');
+  h+='<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);"><div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Floor start date <span style="font-weight:400;color:var(--text3);text-transform:none;">(days before this are training — not counted)</span></div>'
+    +'<div style="display:flex;gap:8px;align-items:center;"><input type="date" id="attFloorInput" value="'+(o.floorStart||'')+'" style="background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:5px 8px;font-size:12px;"><button onclick="attSumSetFloor('+o.id+')" style="padding:5px 12px;font-size:11px;background:#3b82f6;color:#fff;border:none;border-radius:6px;cursor:pointer;">Save</button><span id="attFloorMsg" style="font-size:10px;color:var(--text3);"></span></div></div>';
   if(o.leaveDays.length) h+='<div style="font-size:10px;font-weight:600;color:var(--text2);text-transform:uppercase;margin-bottom:6px;">Other leave</div><div style="font-size:12px;color:var(--text2);">'+o.leaveDays.map(function(l){return l.date+' ('+l.code+')';}).join(', ')+'</div>';
   document.getElementById('slaDrilldownList').innerHTML=h;
   document.getElementById('slaDrilldownBackdrop').style.display='block'; document.getElementById('slaDrilldownPanel').style.display='block';
+}
+async function attSumSetFloor(id){
+  var inp=document.getElementById('attFloorInput'), msg=document.getElementById('attFloorMsg');
+  var val=inp?inp.value:'';
+  var fl=Object.assign({}, _attSum.floor||{});
+  if(val) fl[id]=val; else delete fl[id];
+  var hdr={'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN,'Content-Type':'application/json','Prefer':'return=minimal'};
+  try{
+    var ex=await attSumFetch('app_settings?select=id&key=eq.floor_start_dates');
+    var r=(ex&&ex.length)
+      ? await fetch(SUPABASE_URL+'/rest/v1/app_settings?key=eq.floor_start_dates',{method:'PATCH',headers:hdr,body:JSON.stringify({value:JSON.stringify(fl),updated_at:new Date().toISOString()})})
+      : await fetch(SUPABASE_URL+'/rest/v1/app_settings',{method:'POST',headers:hdr,body:JSON.stringify({key:'floor_start_dates',value:JSON.stringify(fl),updated_at:new Date().toISOString()})});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    _attSum.floor=fl;
+    if(msg){ msg.style.color='#34d399'; msg.textContent='Saved'; }
+    attSumRender();
+  }catch(e){ if(msg){ msg.style.color='#f87171'; msg.textContent='Not saved: '+e.message; } }
 }
 function attSumOpenTL(tl){
   var t=(_attSum.tlRows||[]).filter(function(x){return x.tl===tl;})[0]; if(!t) return;
