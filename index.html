@@ -1528,6 +1528,8 @@ function agg(dates){
       r.hourly[h].answered+=hv.answered||0;
       r.hourly[h].ans30+=hv.ans30||0;
       r.hourly[h].wait+=isNaN(hv.wait)?0:(hv.wait||0);
+      r.hourly[h].talk=(r.hourly[h].talk||0)+(isNaN(hv.talk)?0:(hv.talk||0));
+      r.hourly[h].tcalls=(r.hourly[h].tcalls||0)+(hv.tcalls||0);
     });
     v.agents.forEach(a=>{
       if(!r.agents[a.name]) r.agents[a.name]={inbound:0,outbound:0,talk:0,outTalk:0,outRing:0,outAttempt:0};
@@ -2341,7 +2343,7 @@ function renderHourly(a, numDays){
     : 'Hourly Call Volume';
 
   // ── TABLE: always raw totals ──────────────────────────────────────────────
-  // Columns: Hour | Abandoned | Answered | Total Incoming | Avg Incoming/day | Ans≤30s | SLA 30s | Ans %
+  // Columns: Hour | Abandoned | Answered | Total Incoming | Avg Incoming/day | Ans≤30s | SLA 30s | Avg Wait | AHT | Ans %
   const tbl = document.createElement('table');
   tbl.className = 'htable';
   const thead = document.createElement('thead');
@@ -2355,6 +2357,7 @@ function renderHourly(a, numDays){
     ['Ans ≤30s',      '#fbbf24'],
     ['SLA 30s',       '#34d399'],
     ['Avg Wait',      '#e879f9'],
+    ['AHT',           '#2dd4bf'],
     ['Ans %',         '#a78bfa'],
   ];
   cols.forEach(function([t,c]){
@@ -2372,6 +2375,7 @@ function renderHourly(a, numDays){
     var sc =parseFloat(sla)>=95?'#34d399':parseFloat(sla)>=85?'#fbbf24':'#f87171';
     var avgDay = isMulti ? (v.total/divisor).toFixed(1) : v.total;
     var avgWait = v.answered>0 ? fmtT(Math.round((v.wait||0)/v.answered)) : '-';
+    var aht = (v.tcalls||0)>0 ? fmtT(Math.round((v.talk||0)/v.tcalls)) : '-';
     totAb+=ab; totAn+=v.answered; totTo+=v.total; totA30+=v.ans30; totWait+=(v.wait||0);
     var row=document.createElement('tr');
     [
@@ -2383,6 +2387,7 @@ function renderHourly(a, numDays){
       [v.ans30,            '#fbbf24', false],
       [sla,                sc,        true],
       [avgWait,            '#e879f9', false],
+      [aht,                '#2dd4bf', false],
       [ap,                 '#a78bfa', false],
     ].forEach(function([val,col,bold]){
       var td=document.createElement('td');
@@ -2408,6 +2413,8 @@ function renderHourly(a, numDays){
   var totAvgDay = isMulti ? (totTo/divisor).toFixed(1) : totTo;
   // Use KPI avgWait (from agg) for consistency — same source of truth
   var totAvgWait = a.avgWait>0 ? fmtT(a.avgWait) : '-';
+  // AHT total uses the same source as the Avg Talktime KPI card
+  var totAht = a.avgTalk>0 ? fmtT(a.avgTalk) : '-';
   var totRow=document.createElement('tr'); totRow.className='total-row';
   [
     ['Total',   '#60a5fa', true],
@@ -2418,6 +2425,7 @@ function renderHourly(a, numDays){
     [totA30,    '#fbbf24', true],
     [totSla,    totSc,     true],
     [totAvgWait,'#e879f9', true],
+    [totAht,    '#2dd4bf', true],
     [totAp,     '#a78bfa', true],
   ].forEach(function([val,col,bold]){
     var td=document.createElement('td');
@@ -3275,6 +3283,8 @@ function parseWorkbook(wb){
     if(dir==='Inbound'&&/^CC[\s-]/.test(toF)&&st==='Answered'){
       var agName=cleanName(toF.trim()).replace(/^CC-/,'CC ');
       ensA(v,agName).inbound++; ensA(v,agName).talk+=talkS;
+      // Per-hour handle time (for the AHT column in Hourly Call Volume)
+      if(hour!==null){ if(!v.inTalk) v.inTalk=[]; v.inTalk.push({hour:hour, talk:talkS||0}); }
       var det=String(r[ix.det]||'');
       if(det.indexOf('Ended by CC')===0){
         v.dropped[agName]=(v.dropped[agName]||0)+1;
@@ -3327,6 +3337,12 @@ function parseWorkbook(wb){
       twait += w;
       // Ans ≤30s: Inbound Queue + Waiting + talk time 0:00:00–0:00:30
       if((info.talk||0)<=30){ ans30++; hourly[h].ans30++; }
+    });
+    (v.inTalk||[]).forEach(function(info){
+      const h=String(info.hour);
+      if(!hourly[h]) hourly[h]={total:0,answered:0,ans30:0,wait:0};
+      hourly[h].talk=(hourly[h].talk||0)+(isNaN(info.talk)?0:info.talk);
+      hourly[h].tcalls=(hourly[h].tcalls||0)+1;
     });
     Object.values(v.agents).forEach(a=>{ttalk+=a.talk;tcalls+=a.inbound;});
     out[d]={
