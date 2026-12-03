@@ -1443,6 +1443,7 @@ function populateQuarterDropdown(){
 }
 
 function setPreset(preset){
+  if(preset!==_activePreset){ window._agentFilter=null; window._dropFilter=null; }
   _activePreset = preset;
   // Update active button style
   ['today','yesterday','thisweek','thismonth','lastmonth','custom'].forEach(function(p){
@@ -1478,6 +1479,7 @@ function applyCustomRange(){
   var to = document.getElementById('dateTo').value;
   if(!fr || !to){ alert('Please select both From and To dates.'); return; }
   if(fr > to){ alert('From date must be before To date.'); return; }
+  window._agentFilter=null; window._dropFilter=null;
   applyFilters();
 }
 
@@ -2113,15 +2115,24 @@ function render(dates){
   }
   if(trendDates.length) renderTrend(trendDates, dates, isMonthPreset ? trendMonth : null);
 
-  renderAgents(a);
-  renderDropTable(buildDropData({_dates:dates}));
-  // Update drop filter period label
-  var dropLbl = document.getElementById('dropFilterLabel');
-  if(dropLbl && dates.length) dropLbl.textContent = fmtDate(dates[0])+(dates.length>1?' – '+fmtDate(dates[dates.length-1])+' · '+dates.length+' days':' · 1 day');
-  var dropFr = document.getElementById('dropDateFrom');
-  var dropTo = document.getElementById('dropDateTo');
-  if(dropFr) dropFr.value = dates[0];
-  if(dropTo) dropTo.value = dates[dates.length-1];
+  // Agent Detail has its own date filter — keep it across the 60s auto-refresh
+  var _af=window._agentFilter, _ad=_af?allDates.filter(function(d){return d>=_af.fr&&d<=_af.to;}):[];
+  if(_ad.length) renderAgents(agg(_ad)); else { window._agentFilter=null; renderAgents(a); }
+  // Same for the Drop table's own date filter
+  var _df=window._dropFilter, _dd=_df?allDates.filter(function(d){return d>=_df.fr&&d<=_df.to;}):[];
+  if(_dd.length){
+    renderDropTable(buildDropData({_dates:_dd}));
+  } else {
+    window._dropFilter=null;
+    renderDropTable(buildDropData({_dates:dates}));
+    // Update drop filter period label
+    var dropLbl = document.getElementById('dropFilterLabel');
+    if(dropLbl && dates.length) dropLbl.textContent = fmtDate(dates[0])+(dates.length>1?' – '+fmtDate(dates[dates.length-1])+' · '+dates.length+' days':' · 1 day');
+    var dropFr = document.getElementById('dropDateFrom');
+    var dropTo = document.getElementById('dropDateTo');
+    if(dropFr) dropFr.value = dates[0];
+    if(dropTo) dropTo.value = dates[dates.length-1];
+  }
 }
 
 function renderSLA(a){
@@ -2825,6 +2836,7 @@ function applyAgentFilter(){
   if(fr>to){ alert('From must be before To.'); return; }
   var dates = allDates.filter(function(d){ return d>=fr && d<=to; });
   if(!dates.length){ alert('No data for selected range.'); return; }
+  window._agentFilter = {fr:fr,to:to};
   var a = agg(dates);
   renderAgents(a);
   var lbl = document.getElementById('agentFilterLabel');
@@ -2832,6 +2844,7 @@ function applyAgentFilter(){
 }
 
 function resetAgentFilter(){
+  window._agentFilter = null;
   var dates = window._lastRenderedDates || allDates;
   if(dates.length){
     document.getElementById('agentDateFrom').value = dates[0];
@@ -2848,12 +2861,14 @@ function applyDropFilter(){
   if(fr>to){ alert('From must be before To.'); return; }
   var dates = allDates.filter(function(d){ return d>=fr && d<=to; });
   if(!dates.length){ alert('No data for selected range.'); return; }
+  window._dropFilter = {fr:fr,to:to};
   renderDropTable(buildDropData({_dates:dates}));
   var lbl = document.getElementById('dropFilterLabel');
   if(lbl) lbl.textContent = fmtDate(fr)+(fr!==to?' – '+fmtDate(to)+' · '+dates.length+' days':'· 1 day');
 }
 
 function resetDropFilter(){
+  window._dropFilter = null;
   var dates = window._lastRenderedDates || allDates;
   if(dates.length){
     document.getElementById('dropDateFrom').value = dates[0];
