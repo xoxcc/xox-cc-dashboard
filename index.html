@@ -9342,7 +9342,11 @@ function lcTone(sec, kind){
 }
 function computeLivechatTrend(){
   var slowMin=parseFloat((document.getElementById('lcSlowMin')||{}).value)||10;
-  return Object.keys(livechatData).sort().map(function(d){
+  // Follow the active filter: Period buttons -> days in that period; Day dropdown -> that day; "All days" -> everything.
+  var _sel=document.getElementById('lcDaySel'), _day=_sel?_sel.value:'';
+  var _pd=lcPresetDays();
+  var _days=_pd ? _pd : ((_day && _day!==LC_ALL && livechatData[_day]) ? [_day] : Object.keys(livechatData).sort());
+  return _days.map(function(d){
     var list=lcApplyFilters(livechatData[d]||[]);
     var n=list.length;
     return {
@@ -9646,7 +9650,7 @@ function renderLivechat(){
   });
   rt.innerHTML=rh+(s.repeatList.length?'':empty(3))+'</tbody>';
 
-  // Daily trend (all imported days, current channel/agent filters)
+  // Daily trend (days inside the current Period/Day filter, plus channel/agent filters)
   var trend=computeLivechatTrend();
   var maxT=Math.max.apply(null,trend.map(function(t){return t.count;}).concat([1]));
   var tb2=document.getElementById('lcTrendBody');
@@ -10448,7 +10452,7 @@ checkSession();
 
   <!-- Daily trend -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
-    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-chart-line" style="margin-right:5px;"></i>Daily Volume &amp; Trend <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(click a day to open it; choose "All days" above to combine them)</span></div>
+    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-chart-line" style="margin-right:5px;"></i>Daily Volume &amp; Trend <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(follows the Period / Day filter above; click a day to open it)</span></div>
     <div style="position:relative;height:260px;margin-bottom:6px;"><canvas id="lcDailyChart"></canvas></div>
     <div style="display:flex;gap:16px;margin-bottom:12px;font-size:11px;color:#64748b;">
       <span><span style="display:inline-block;width:8px;height:8px;background:#e5e7eb;border-radius:2px;margin-right:4px;"></span>Total</span>
