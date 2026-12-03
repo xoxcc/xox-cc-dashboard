@@ -1171,6 +1171,36 @@ async function loadFromSupabase(sinceDate){
   return null;
 }
 
+var _callDetailCache={};
+async function saveCallDetail(detail){
+  var ds=Object.keys(detail||{}); if(!ds.length) return;
+  for(var i=0;i<ds.length;i+=5){
+    var part=ds.slice(i,i+5);
+    var chunk=part.map(function(d){ return {date:d,data:detail[d],updated_at:new Date().toISOString()}; });
+    try{
+      var r=await fetch(SUPABASE_URL+'/rest/v1/cc_call_detail',{method:'POST',
+        headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},
+        body:JSON.stringify(chunk)});
+      if(r.ok){ part.forEach(function(d){ _callDetailCache[d]=detail[d]; }); }
+      else console.warn('Call detail save failed:',r.status);
+    }catch(e){ console.warn('Call detail save failed:',e.message); }
+  }
+}
+async function loadCallDetail(dates){
+  var need=dates.filter(function(d){ return !(d in _callDetailCache); });
+  for(var i=0;i<need.length;i+=10){
+    var part=need.slice(i,i+10);
+    try{
+      var r=await fetch(SUPABASE_URL+'/rest/v1/cc_call_detail?select=date,data&date=in.('+part.join(',')+')',
+        {headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      var rows=await r.json(); var got={};
+      rows.forEach(function(x){ got[x.date]=x.data; });
+      part.forEach(function(d){ _callDetailCache[d]=got[d]||null; });
+    }catch(e){ console.warn('Call detail load failed:',e.message); }
+  }
+}
+
 async function saveAllToSupabase(dataObj){
   const dates = Object.keys(dataObj);
   var saved=0, failed=0;
@@ -2272,6 +2302,7 @@ function renderHourlyFiltered(){
   if(!month && !year){
     // No local override — fall back to whatever the main dashboard filter shows
     var mainDates = window._lastRenderedDates || [];
+    window._hourlyDates = mainDates;
     renderHourly(agg(mainDates), mainDates.length);
     return;
   }
@@ -2288,6 +2319,7 @@ function renderHourlyFiltered(){
     document.getElementById('hourlyTable').innerHTML = '';
     return;
   }
+  window._hourlyDates = filtered;
   renderHourly(agg(filtered), filtered.length);
 }
 
@@ -2327,6 +2359,60 @@ function renderHourlyFiltered(){
   document.addEventListener('DOMContentLoaded',tick);
   setTimeout(tick,0);
 })();
+
+function hcClose(){ var e=document.getElementById('hcModal'); if(e) e.remove(); }
+function hcClock(t){ if(t==null) return '-'; var h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60, p=function(n){return String(n).padStart(2,'0');}; return p(h%12||12)+':'+p(m)+':'+p(s)+' '+(h>=12?'PM':'AM'); }
+async function showHourCalls(h,kind){
+  hcClose();
+  var dates=(window._hourlyDates||[]).slice();
+  var ov=document.createElement('div'); ov.id='hcModal';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.onclick=function(e){ if(e.target===ov) hcClose(); };
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--bg2);border:1px solid var(--border2);border-radius:12px;max-width:860px;width:100%;max-height:85vh;display:flex;flex-direction:column;color:var(--text);font-size:12px;';
+  var head=document.createElement('div'); head.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border);';
+  var ttl=document.createElement('div'); ttl.style.cssText='font-weight:700;font-size:13px;color:'+(kind==='U'?'#f87171':'#60a5fa')+';';
+  ttl.textContent=(kind==='U'?'Abandoned':'Answered')+' calls — '+fmtHour(h)+' — '+(dates.length===1?dates[0]:dates.length+' days');
+  var x=document.createElement('button'); x.textContent='✕'; x.style.cssText='background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer;'; x.onclick=hcClose;
+  head.appendChild(ttl); head.appendChild(x); box.appendChild(head);
+  var body=document.createElement('div'); body.style.cssText='padding:12px 16px;overflow:auto;'; body.textContent='Loading…'; box.appendChild(body);
+  ov.appendChild(box); document.body.appendChild(ov);
+  if(dates.length>31){ body.textContent='Select a single day or a range of 31 days or fewer to see the calls.'; return; }
+  await loadCallDetail(dates);
+  var rows=[], missing=[];
+  dates.forEach(function(d){
+    var list=_callDetailCache[d];
+    if(!list){ missing.push(d); return; }
+    list.forEach(function(c){ if(c[7]===h && c[1]===kind) rows.push({d:d,c:c}); });
+  });
+  body.innerHTML='';
+  var multi=dates.length>1;
+  // queue summary
+  var qn={}; rows.forEach(function(r){ var q=r.c[3]||'(no queue)'; qn[q]=(qn[q]||0)+1; });
+  var sum=document.createElement('div'); sum.style.cssText='margin-bottom:10px;color:var(--text2);';
+  sum.textContent=rows.length+' call'+(rows.length===1?'':'s')+(rows.length?' · Queue: '+Object.keys(qn).map(function(q){return q+' ('+qn[q]+')';}).join(', '):'');
+  body.appendChild(sum);
+  if(missing.length){
+    var m=document.createElement('div'); m.style.cssText='margin-bottom:10px;color:#fbbf24;';
+    m.textContent='⚠ No call detail saved for '+(missing.length===1?missing[0]:missing.length+' days')+' — import that day\'s call report again to see its calls.';
+    body.appendChild(m);
+  }
+  if(!rows.length) return;
+  var t=document.createElement('table'); t.style.cssText='width:100%;border-collapse:collapse;';
+  var cols=(multi?['Date']:[]).concat(['Time','Caller','Queue']).concat(kind==='A'?['Agent','Waited','Talk']:['Waited']);
+  var thr=document.createElement('tr');
+  cols.forEach(function(n){ var th=document.createElement('th'); th.textContent=n; th.style.cssText='text-align:left;padding:6px 8px;font-size:10px;text-transform:uppercase;color:var(--text3);border-bottom:1px solid var(--border2);'; thr.appendChild(th); });
+  var thd=document.createElement('thead'); thd.appendChild(thr); t.appendChild(thd);
+  var tb=document.createElement('tbody');
+  rows.sort(function(a,b){ return a.d<b.d?-1:a.d>b.d?1:(a.c[0]||0)-(b.c[0]||0); });
+  rows.forEach(function(r){
+    var c=r.c, tr=document.createElement('tr'); tr.style.borderBottom='1px solid var(--border)';
+    var vals=(multi?[r.d]:[]).concat([hcClock(c[0]),c[2]||'-',c[3]||'-']).concat(kind==='A'?[String(c[4]||'-').replace(/^CC[\s-]+/,''),fmtT(c[5]||0),fmtT(c[6]||0)]:[fmtT(c[5]||0)]);
+    vals.forEach(function(val){ var td=document.createElement('td'); td.textContent=val; td.style.cssText='padding:6px 8px;color:var(--text);'; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb); body.appendChild(t);
+}
 
 function renderHourly(a, numDays){
   const isMulti = numDays && numDays > 1;
@@ -2394,6 +2480,12 @@ function renderHourly(a, numDays){
       td.textContent=val; td.style.color=col;
       if(bold) td.style.fontWeight='600';
       row.appendChild(td);
+    });
+    [[1,'U',ab],[2,'A',v.answered]].forEach(function(c){
+      if(!(c[2]>0)) return;
+      var td=row.children[c[0]];
+      td.style.cursor='pointer'; td.style.textDecoration='underline dotted'; td.title='Click to see these calls';
+      td.onclick=function(){ showHourCalls(h,c[1]); };
     });
     if(h===new Date().getHours()){
       row.style.background='rgba(52,211,153,.12)';
@@ -3088,7 +3180,10 @@ function confirmImportMerge(){
   const ndKeys=Object.keys(nd);
   const added=ndKeys.filter(d=>!DATA[d]&&!allData[d]);
   const updated=ndKeys.filter(d=>!!allData[d]);
+  const callDetail={};
+  ndKeys.forEach(function(d){ if(nd[d]&&nd[d]._calls){ callDetail[d]=nd[d]._calls; delete nd[d]._calls; } });
   ndKeys.forEach(d=>allData[d]=nd[d]);
+  saveCallDetail(callDetail);
   // Save to Supabase
   showStatus('Saving to Supabase...','#fbbf24');
   const toSave={};
@@ -3255,6 +3350,7 @@ function parseWorkbook(wb){
     const v=ensure(ds);
     // Track the latest call time (seconds since midnight) seen in the report for this day
     var _lt=String(r[ix.date]||'').match(/(\d{1,2}):(\d{2}):(\d{2})/);
+    var _cs=_lt?((+_lt[1])*3600+(+_lt[2])*60+(+_lt[3])):null;
     if(_lt){ var _ls=(+_lt[1])*3600+(+_lt[2])*60+(+_lt[3]); if(!(v.lastS>=_ls)) v.lastS=_ls; }
 
     // Debug: track all dir+status combos
@@ -3267,11 +3363,13 @@ function parseWorkbook(wb){
         if(hour>=8 && hour<=21){
           if(!v.abandoned) v.abandoned=[];
           v.abandoned.push({hour:hour});
+          (v.callList=v.callList||[]).push({t:_cs,h:hour,s:'U',f:frF,q:toF,cid:cid,w:Math.max(ringS||0,talkS||0)});
         }
       } else if(st==='Waiting' && countableAnsweredRows.has(r)){
         // Answered: Inbound Queue + Waiting (all hours)
         if(!v.answeredIQ) v.answeredIQ=[];
         v.answeredIQ.push({hour:hour, talk:talkS, wait:talkS});
+        (v.callList=v.callList||[]).push({t:_cs,h:hour,s:'A',f:frF,q:toF,cid:cid,w:talkS||0});
       }
     }
 
@@ -3283,6 +3381,7 @@ function parseWorkbook(wb){
     if(dir==='Inbound'&&/^CC[\s-]/.test(toF)&&st==='Answered'){
       var agName=cleanName(toF.trim()).replace(/^CC-/,'CC ');
       ensA(v,agName).inbound++; ensA(v,agName).talk+=talkS;
+      if(cid){ (v.agByCid=v.agByCid||{})[cid]={a:agName,k:talkS||0}; }
       // Per-hour handle time (for the AHT column in Hourly Call Volume)
       if(hour!==null){ if(!v.inTalk) v.inTalk=[]; v.inTalk.push({hour:hour, talk:talkS||0}); }
       var det=String(r[ix.det]||'');
@@ -3356,7 +3455,9 @@ function parseWorkbook(wb){
         name:cleanName(name),inbound:av.inbound,outbound:av.outbound,aht_s:av.inbound>0?Math.round(av.talk/av.inbound):0,outbound_talk_s:av.outTalk||0,outbound_ring_s:av.outRing||0,outbound_attempt:av.outAttempt||0,outbound_calls:av.calls||[]
       })),
       dropped:v.dropped,
-      drop30:v.drop30||{}
+      drop30:v.drop30||{},
+      // per-call detail for the click-through on Hourly Call Volume; moved to cc_call_detail on save
+      _calls:(v.callList||[]).map(function(c){ var ag=(v.agByCid||{})[c.cid]; return [c.t,c.s,c.f,c.q,ag?ag.a:'',c.w,ag?ag.k:0,c.h]; }).sort(function(a,b){return (a[0]||0)-(b[0]||0);})
     };
   });
   if(!Object.keys(out).length) throw new Error('No valid call data found.');
