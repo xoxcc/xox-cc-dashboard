@@ -873,11 +873,15 @@ ON CONFLICT (id) DO NOTHING;</code></div>
       <!-- Agent date filter bar -->
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
         <i class="ti ti-calendar" style="color:var(--text3);font-size:13px;"></i>
+        <button onclick="agentQuick('today')" style="padding:4px 10px;background:var(--bg4);color:var(--text2);border:none;border-radius:6px;font-size:12px;cursor:pointer;">Today</button>
+        <button onclick="agentQuick('yesterday')" style="padding:4px 10px;background:var(--bg4);color:var(--text2);border:none;border-radius:6px;font-size:12px;cursor:pointer;">Yesterday</button>
+        <select id="agentMonthSel" onchange="if(this.value)agentQuick(this.value)" style="background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;outline:none;cursor:pointer;"><option value="">Monthly</option></select>
+        <span style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);margin-left:6px;">Custom</span>
         <label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);">From</label>
         <input type="date" id="agentDateFrom" style="background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;outline:none;"/>
         <label style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);">To</label>
         <input type="date" id="agentDateTo" style="background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;outline:none;"/>
-        <button onclick="applyAgentFilter()" style="padding:4px 12px;background:#3b82f6;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;"><i class="ti ti-filter"></i> Apply</button>
+        <button onclick="document.getElementById('agentMonthSel').value='';applyAgentFilter()" style="padding:4px 12px;background:#3b82f6;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;"><i class="ti ti-filter"></i> Apply</button>
         <button onclick="resetAgentFilter()" style="padding:4px 10px;background:var(--bg4);color:var(--text2);border:none;border-radius:6px;font-size:12px;cursor:pointer;"><i class="ti ti-refresh"></i> Reset</button>
         <span id="agentFilterLabel" style="font-size:11px;color:var(--text3);margin-left:4px;"></span>
       </div>
@@ -2028,6 +2032,7 @@ function render(dates){
   window._lastRenderedDates = dates;
   populateQuarterDropdown();
   populateMonthDropdown();
+  populateAgentMonthSel();
   populateHourlyMonthYearFilters();
   populateMonthlyYearFilter();
   renderMonthlyPerformance();
@@ -2829,6 +2834,23 @@ function getFilteredDates(fromId, toId){
   return allDates.filter(function(d){ return d>=fr && d<=to; });
 }
 
+function populateAgentMonthSel(){
+  var sel=document.getElementById('agentMonthSel'); if(!sel) return;
+  var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], prev=sel.value;
+  var ms=[...new Set(allDates.map(function(d){return d.slice(0,7);}))].sort().reverse();
+  sel.innerHTML='<option value="">Monthly</option>'+ms.map(function(m){ return '<option value="'+m+'">'+MN[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>'; }).join('');
+  sel.value=prev;
+}
+function agentQuick(mode){
+  var fr,to;
+  if(mode==='today'){ fr=to=todayStr(); }
+  else if(mode==='yesterday'){ fr=to=offsetDate(-1); }
+  else { var y=+mode.slice(0,4), m=+mode.slice(5,7); fr=localDateStr(new Date(y,m-1,1)); to=localDateStr(new Date(y,m,0)); }
+  document.getElementById('agentDateFrom').value=fr;
+  document.getElementById('agentDateTo').value=to;
+  if(mode==='today'||mode==='yesterday'){ var ms=document.getElementById('agentMonthSel'); if(ms) ms.value=''; }
+  applyAgentFilter();
+}
 function applyAgentFilter(){
   var fr = document.getElementById('agentDateFrom').value;
   var to = document.getElementById('agentDateTo').value;
@@ -2845,6 +2867,7 @@ function applyAgentFilter(){
 
 function resetAgentFilter(){
   window._agentFilter = null;
+  var _ms=document.getElementById('agentMonthSel'); if(_ms) _ms.value='';
   var dates = window._lastRenderedDates || allDates;
   if(dates.length){
     document.getElementById('agentDateFrom').value = dates[0];
