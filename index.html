@@ -1231,6 +1231,76 @@ async function saveAllToSupabase(dataObj){
   setTimeout(function(){showStatus('','');},4000);
 }
 
+// ── Auto-import of the 3CX "Call Report - Daily" email ──
+// A Power Automate flow sends the nightly CSV to the import-3cx-report Edge
+// Function, which queues it in cc_call_imports + the cc-3cx-imports bucket.
+// Here, any signed-in user allowed to edit CC data (RLS: can_edit_cc_data)
+// picks up pending files and runs them through the SAME parseWorkbook() as a
+// manual upload, so the numbers are identical. Viewers see no rows (RLS) and
+// so do nothing.
+var _autoImportBusy=false;
+async function processPendingImports(){
+  if(_autoImportBusy||!currentUser) return;
+  _autoImportBusy=true;
+  var hdrJ={'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN,'Content-Type':'application/json'};
+  var importedDates=[];
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/cc_call_imports?status=eq.pending&select=id,file_name,storage_path&order=received_at.asc&limit=5',{headers:hdrJ});
+    if(!r.ok) return;
+    var pend=await r.json();
+    for(var i=0;i<pend.length;i++){
+      var job=pend[i];
+      // Claim the job so two open dashboards don't both process it
+      var c=await fetch(SUPABASE_URL+'/rest/v1/cc_call_imports?id=eq.'+job.id+'&status=eq.pending',{method:'PATCH',
+        headers:Object.assign({'Prefer':'return=representation'},hdrJ),
+        body:JSON.stringify({status:'processing',processed_by:currentUser.email})});
+      var claimed=c.ok?await c.json():[];
+      if(!claimed.length) continue;
+      var finish=function(id,body){
+        body.processed_at=new Date().toISOString();
+        return fetch(SUPABASE_URL+'/rest/v1/cc_call_imports?id=eq.'+id,{method:'PATCH',headers:hdrJ,body:JSON.stringify(body)});
+      };
+      try{
+        showStatus('Auto-importing 3CX daily report...','#fbbf24');
+        var f=await fetch(SUPABASE_URL+'/storage/v1/object/authenticated/cc-3cx-imports/'+encodeURIComponent(job.storage_path),
+          {headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}});
+        if(!f.ok) throw new Error('download HTTP '+f.status);
+        var rows=parseCsvToRows(await f.text());
+        var nd=parseWorkbook({SheetNames:['Data'],Sheets:{Data:XLSX.utils.aoa_to_sheet(rows)}});
+        var keep=[], skipped=[];
+        Object.keys(nd).forEach(function(d){
+          // Never replace a day that already has MORE calls (e.g. a fuller
+          // manual upload) with a smaller automatic one
+          if(allData[d] && (allData[d].total||0) > (nd[d].total||0)) skipped.push(d); else keep.push(d);
+        });
+        var callDetail={}, toSave={};
+        keep.forEach(function(d){
+          if(nd[d]._calls){ callDetail[d]=nd[d]._calls; delete nd[d]._calls; }
+          allData[d]=nd[d]; toSave[d]=nd[d];
+        });
+        if(keep.length){ await saveCallDetail(callDetail); await saveAllToSupabase(toSave); }
+        importedDates=importedDates.concat(keep);
+        var note=keep.length?('Imported '+keep.join(', ')):'Nothing new';
+        if(skipped.length) note+=' · kept existing (more calls) for '+skipped.join(', ');
+        await finish(job.id,{status:keep.length?'done':'skipped',dates:keep,note:note});
+        writeAuditLog('Call Report auto-imported from 3CX email: '+note, {file:job.file_name,dates_added:keep,dates_skipped:skipped,source:'3cx-email'});
+      }catch(err){
+        console.warn('Auto-import failed:',err);
+        await finish(job.id,{status:'failed',note:String(err&&err.message||err)});
+        showStatus('⚠ Auto-import of 3CX report failed: '+(err&&err.message||err),'#f87171');
+      }
+    }
+    if(importedDates.length){
+      allDates=Object.keys(allData).sort();
+      buildMonthFilter(); updatePill(); applyFilters();
+      updateLastUpdatedTimestamp();
+      showStatus('✓ 3CX daily report auto-imported ('+importedDates.join(', ')+')','#34d399');
+      setTimeout(function(){showStatus('','');},6000);
+    }
+  }catch(e){ console.warn('processPendingImports:',e); }
+  finally{ _autoImportBusy=false; }
+}
+
 function showStatus(msg,color){
   const el=document.getElementById('syncStatus');
   if(el){ el.textContent=msg; el.style.color=color||'#64748b'; }
@@ -1265,6 +1335,9 @@ async function init(){
     }
   }catch(e){ console.warn('Supabase:', e); }
 
+  // Step 2b: pick up any 3CX daily report queued from email
+  processPendingImports();
+
   // Step 3: Auto-refresh every 60s — only pull recent days (not the whole
   // table) and skip entirely when the tab is backgrounded, to avoid a
   // continuous full-table read hitting the database every minute from
@@ -1280,6 +1353,8 @@ async function init(){
         allDates = Object.keys(allData).sort();
         buildMonthFilter(); updatePill(); applyFilters();
       }
+      // New 3CX daily report from email? (only editors see queued rows)
+      processPendingImports();
       // Keep Incident Reports fresh too, so an update saved by a teammate
       // on another device/tab shows up here without a relogin.
       try{
