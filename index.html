@@ -2552,6 +2552,7 @@ function renderHourly(a, numDays){
   // ── CHART: grouped bars Answered vs Abandoned with data labels ──────────
   var chartAnswered  = hours.map(function(h){ return avgI(a.hourly[h].answered); });
   var chartAbandoned = hours.map(function(h){ return avgI(a.hourly[h].total - a.hourly[h].answered); });
+  var slaCol = function(v){ return v==null?'#fbbf24':v<85?'#ef4444':v>=90?'#22c55e':'#fbbf24'; };
   var chartSla = hours.map(function(h){ var hv=a.hourly[h]; return hv.total>0 ? Math.round(hv.ans30/hv.total*1000)/10 : null; });
 
   // Data label plugin — draw number INSIDE top of bar to avoid clipping
@@ -2590,7 +2591,7 @@ function renderHourly(a, numDays){
             var v=ds.data[i]; if(v==null) return;
             ctx.save();
             ctx.font='bold 10px Segoe UI,sans-serif';
-            ctx.fillStyle='#fbbf24';
+            ctx.fillStyle=(v<85?'#ef4444':v>=90?'#22c55e':'#fbbf24');
             ctx.textAlign='center';
             ctx.textBaseline='bottom';
             ctx.fillText(v.toFixed(1)+'%', pt.x, pt.y-6);
@@ -2623,7 +2624,7 @@ function renderHourly(a, numDays){
       datasets:[
         {label:isMulti?'Avg Answered':'Answered',data:chartAnswered,backgroundColor:'#1e3a5f',hoverBackgroundColor:'#2563eb',borderRadius:3,barPercentage:0.7,categoryPercentage:0.8},
         {label:isMulti?'Avg Abandoned':'Abandoned',data:chartAbandoned,backgroundColor:'#dc2626',hoverBackgroundColor:'#ef4444',borderRadius:3,barPercentage:0.7,categoryPercentage:0.8},
-        {type:'line',label:'SLA 30s (%)',data:chartSla,yAxisID:'y2',borderColor:'#fbbf24',backgroundColor:'#fbbf24',borderWidth:2,pointRadius:3,pointHoverRadius:5,tension:0.25,spanGaps:true,order:0},
+        {type:'line',label:'SLA 30s (%)',data:chartSla,yAxisID:'y2',borderColor:'#fbbf24',backgroundColor:'#fbbf24',borderWidth:2,pointRadius:4,pointHoverRadius:6,tension:0.25,spanGaps:true,order:0,pointBackgroundColor:chartSla.map(slaCol),pointBorderColor:chartSla.map(slaCol),segment:{borderColor:function(c){return slaCol(c.p1.parsed.y);}}},
       ]
     },
     options:{
