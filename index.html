@@ -6894,6 +6894,9 @@ function renderCaseSLA(){
     if(isClosed&&r.days<=10) agMap[r.agent].w10++;
   });
   var agRows=Object.values(agMap);
+  var _ccOnly=document.getElementById('slaCCOnly'); var _allAg=agRows.length;
+  if(!_ccOnly||_ccOnly.checked) agRows=agRows.filter(function(ag){ return !!slaTLOf(ag.agent); });   // call centre staff only
+  var _ccNote=document.getElementById('slaCCNote'); if(_ccNote) _ccNote.textContent=(_allAg-agRows.length)>0?('('+(_allAg-agRows.length)+' non-call-centre hidden)'):'';
   agRows.sort(function(a,b){
     var keys=['agent','total','w3','w5','w10','remain','pct3','open','tl'];
     var k=keys[_slaSortCol];
@@ -9941,7 +9944,7 @@ checkSession();
   <!-- Agent SLA table -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
-      <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-users" style="margin-right:5px;"></i>Agent SLA Breakdown</div>
+      <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-users" style="margin-right:5px;"></i>Agent SLA Breakdown<label style="margin-left:12px;text-transform:none;letter-spacing:0;font-weight:500;cursor:pointer;"><input type="checkbox" id="slaCCOnly" checked onchange="renderCaseSLA()" style="vertical-align:middle;margin-right:4px;">Call centre only</label> <span id="slaCCNote" style="font-size:10px;color:var(--text3);text-transform:none;letter-spacing:0;font-weight:400;"></span></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <input type="text" id="slaSearch" onkeyup="renderCaseSLA()" placeholder="Search agent..." style="padding:5px 10px;font-size:12px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);outline:none;width:180px;">
         <button onclick="exportSLAAgentTable('csv')" style="padding:5px 10px;font-size:11px;background:var(--bg);border:1px solid var(--border2);border-radius:6px;color:var(--text2);cursor:pointer;display:flex;align-items:center;gap:5px;"><i class="ti ti-file-text"></i> CSV</button>
