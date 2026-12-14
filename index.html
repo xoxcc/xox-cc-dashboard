@@ -886,7 +886,7 @@ ON CONFLICT (id) DO NOTHING;</code></div>
         <span id="agentFilterLabel" style="font-size:11px;color:var(--text3);margin-left:4px;"></span>
       </div>
       <div class="agents-grid" id="agentsGrid"></div>
-      <div id="agentTableWrap"><div style="font-size:11px;font-weight:600;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-table" style="margin-right:5px;"></i>Agent Detail <span style="font-size:10px;color:#64748b;font-weight:400;margin-left:8px;">(click column to sort)</span></div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;" id="agentDetailTable"><thead><tr style="border-bottom:2px solid #1e2d40;"><th onclick="sortAgentTable(0)" id="ath0" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:left;cursor:pointer;">Staff Name</th><th onclick="sortAgentTable(1)" id="ath1" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Inbound</th><th onclick="sortAgentTable(2)" id="ath2" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound</th><th onclick="sortAgentTable(3)" id="ath3" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Attempt Outbound</th><th onclick="sortAgentTable(4)" id="ath4" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound Talk</th><th onclick="sortAgentTable(5)" id="ath5" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound Ringing</th><th onclick="sortAgentTable(6)" id="ath6" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Inbound Talk</th><th onclick="sortAgentTable(7)" id="ath7" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Avg Talk</th></tr></thead><tbody id="agentDetailBody"></tbody><tfoot><tr style="border-top:2px solid #2d3748;background:#1a2133;"><td style="padding:7px 10px;font-weight:700;color:#60a5fa;">Grand Total</td><td id="agentFootIn" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOut" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootAttempt" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOutTalk" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOutRing" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootTalk" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td></td></tr></tfoot></table></div></div>
+      <div id="agentTableWrap"><div style="font-size:11px;font-weight:600;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-table" style="margin-right:5px;"></i>Agent Detail <span style="font-size:10px;color:#64748b;font-weight:400;margin-left:8px;">(click column to sort)</span></div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;" id="agentDetailTable"><thead><tr style="border-bottom:2px solid #1e2d40;"><th onclick="sortAgentTable(0)" id="ath0" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:left;cursor:pointer;">Staff Name</th><th onclick="sortAgentTable(8)" id="ath8" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:left;cursor:pointer;white-space:nowrap;">Shift</th><th onclick="sortAgentTable(1)" id="ath1" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Inbound</th><th onclick="sortAgentTable(2)" id="ath2" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound</th><th onclick="sortAgentTable(3)" id="ath3" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Attempt Outbound</th><th onclick="sortAgentTable(4)" id="ath4" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound Talk</th><th onclick="sortAgentTable(5)" id="ath5" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Outbound Ringing</th><th onclick="sortAgentTable(6)" id="ath6" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Inbound Talk</th><th onclick="sortAgentTable(7)" id="ath7" style="padding:7px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;text-align:right;cursor:pointer;">Avg Talk</th></tr></thead><tbody id="agentDetailBody"></tbody><tfoot><tr style="border-top:2px solid #2d3748;background:#1a2133;"><td style="padding:7px 10px;font-weight:700;color:#60a5fa;">Grand Total</td><td></td><td id="agentFootIn" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOut" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootAttempt" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOutTalk" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootOutRing" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td id="agentFootTalk" style="padding:7px 10px;font-weight:700;color:#e8ecf0;text-align:right;"></td><td></td></tr></tfoot></table></div></div>
       <div id="agentShowMoreWrap" style="text-align:center;padding:6px 0 10px;position:relative;z-index:2;"></div>
     </div>
     <div class="dp-resize-grip" title="Drag to resize"><i class="ti ti-grip-horizontal" style="font-size:10px;"></i></div>
@@ -3559,6 +3559,69 @@ function fmtTalkTotal(totalS){
 }
 var fmtTT = fmtTalkTotal;
 
+/* ── Shift column (Agent Detail): rostered shift from the CC Schedule for the dates shown ── */
+var _agSh={cfg:null,staff:null,sched:{},busy:false,err:''};
+function agTableDates(){
+  var f=window._agentFilter;
+  if(f) return allDates.filter(function(d){return d>=f.fr&&d<=f.to;});
+  return window._lastRenderedDates||allDates||[];
+}
+function agShiftReady(dates){
+  if(_agSh.err) return true;
+  if(!_agSh.cfg||!_agSh.staff) return false;
+  return dates.every(function(d){return _agSh.sched[d.slice(0,7)];});
+}
+async function agShiftLoad(dates){
+  if(_agSh.busy||_agSh.err) return;
+  _agSh.busy=true;
+  try{
+    if(!_agSh.cfg){ var r=await attSumFetch('app_settings?select=value&key=eq.schedule_config'); _agSh.cfg=(JSON.parse(r[0].value).shiftTypes)||[]; }
+    if(!_agSh.staff){ _agSh.staff=await attSumFetch('staff?select=id,name,cx'); }
+    var ms={}; dates.forEach(function(d){ms[d.slice(0,7)]=1;});
+    for(var m in ms){
+      if(_agSh.sched[m]) continue;
+      var mk=m.slice(0,4)+'-'+(+m.slice(5,7));
+      var rows=await attSumFetchAll('schedule?select=staff_id,day,shift,ot_start,ot_end&month_key=eq.'+mk+'&order=staff_id.asc,day.asc');
+      var idx={}; (Array.isArray(rows)?rows:[]).forEach(function(r){ (idx[r.staff_id]||(idx[r.staff_id]={}))[r.day]=r; });
+      _agSh.sched[m]=idx;
+    }
+  }catch(e){ _agSh.err=e.message||'load failed'; }
+  _agSh.busy=false;
+  if(window._lastAgentData) renderAgentTable(window._lastAgentData);
+}
+function _agNorm(n){ return String(n||'').toLowerCase().replace(/^cc /,'').replace(/\(\d+\)/g,'').replace(/[^a-z ]/g,' ').replace(/\b(bin|binti|bte|bt|b)\b/g,' ').replace(/\s+/g,' ').trim(); }
+function agShiftFor(row,dates){
+  var none=function(t,title){return {t:t,s:9999,title:title||'',cls:'none'};};
+  if(_agSh.err) return none('—','Schedule not readable: '+_agSh.err);
+  if(!_agSh.staff) return none('…');
+  var ext=(row.name.match(/\((\d+)\)/)||[])[1]||'', sf=null;
+  if(ext) sf=_agSh.staff.filter(function(x){return String(x.cx||'')===ext;})[0]||null;
+  if(!sf){ var nm=_agNorm(row.name); sf=_agSh.staff.filter(function(x){var n2=_agNorm(x.name); return n2&&(n2===nm||n2.indexOf(nm)===0||nm.indexOf(n2)===0);})[0]||null; }
+  if(!sf) return none('—','Not found in the CC Schedule staff list');
+  var cnt={}, ot='', order=[];
+  dates.forEach(function(d){
+    var rec=((_agSh.sched[d.slice(0,7)]||{})[sf.id]||{})[+d.slice(8,10)];
+    var code=rec&&rec.shift||''; if(!code) return;
+    if(!cnt[code]){cnt[code]=0; order.push(code);} cnt[code]++;
+    if(dates.length===1&&rec.ot_start&&rec.ot_end) ot=' · OT '+String(rec.ot_start).slice(0,5)+'–'+String(rec.ot_end).slice(0,5);
+  });
+  if(!order.length) return none('—','No shift planned in the CC Schedule');
+  var info=function(code){
+    var base=String(code).replace(/-H[12]AL$/,'');
+    var cfg=_agSh.cfg||[];
+    var st=cfg.filter(function(t){return t.code===code&&t.start&&t.end;})[0]||cfg.filter(function(t){return t.code===base&&t.start&&t.end;})[0];
+    if(st) return {range:String(st.start).slice(0,5)+'–'+String(st.end).slice(0,5), start:scToMin(st.start), work:true};
+    if(ATT_WORK_SHIFTS[base]) return {range:'from '+ATT_WORK_SHIFTS[base], start:scToMin(ATT_WORK_SHIFTS[base]), work:true};
+    return {range:code, start:9999, work:false};
+  };
+  order.sort(function(a,b){ return cnt[b]-cnt[a]; });
+  var title=order.map(function(c){ var i=info(c); return c+(i.work?' '+i.range:'')+' ×'+cnt[c]; }).join('\n');
+  var top=order[0], ti=info(top);
+  var txt=ti.work?(ti.range+(/-H[12]AL$/.test(top)?' ('+top+')':'')):top;
+  if(order.length>1) txt+=' +'+(order.length-1)+' more';
+  return {t:txt+ot, s:ti.start, title:title, cls:ti.work?'work':'off', code:top};
+}
+
 let agSortCol=1, agSortDir=-1; // default: inbound desc
 
 
@@ -3571,17 +3634,20 @@ function sortAgentTable(col){
 function renderAgentTable(entries){
   if(!entries) return;
   window._lastAgentData = entries;
-  var labels=['Staff Name','Inbound','Outbound','Attempt Outbound','Outbound Talk','Outbound Ringing','Inbound Talk','Avg Talk'];
-  [0,1,2,3,4,5,6,7].forEach(function(i){
+  var labels=['Staff Name','Inbound','Outbound','Attempt Outbound','Outbound Talk','Outbound Ringing','Inbound Talk','Avg Talk','Shift'];
+  [0,1,2,3,4,5,6,7,8].forEach(function(i){
     var th=document.getElementById('ath'+i);
     if(!th) return;
     th.textContent = labels[i]+(agSortCol===i?(agSortDir===1?' ↑':' ↓'):' ⇅');
     th.style.color = agSortCol===i?'#e8ecf0':'#64748b';
   });
 
+  var _agDates=agTableDates();
+  if(!agShiftReady(_agDates)) agShiftLoad(_agDates);
+  entries.forEach(function(r){ var sh=agShiftFor(r,_agDates); r._sh=sh; r.shiftMin=sh.s; });
   var sorted=entries.slice().sort(function(a,b){
     if(agSortCol===0) return agSortDir*(a.name<b.name?-1:a.name>b.name?1:0);
-    var keys=['name','inbound','outbound','outboundAttempt','outboundTalk','outboundRing','totalTalk','aht'];
+    var keys=['name','inbound','outbound','outboundAttempt','outboundTalk','outboundRing','totalTalk','aht','shiftMin'];
     return agSortDir*(a[keys[agSortCol]]-b[keys[agSortCol]]);
   });
 
@@ -3604,6 +3670,12 @@ function renderAgentTable(entries){
     tdN.onmouseover=function(){this.style.textDecorationColor='#60a5fa';this.style.color='#93c5fd';};
     tdN.onmouseout=function(){this.style.textDecorationColor='transparent';this.style.color='#e8ecf0';};
     tdN.onclick=(function(n){return function(){ openAgentDrilldown(n); };})(row.name);
+
+    // Shift (rostered, from CC Schedule)
+    var tdS=document.createElement('td');
+    var _sh=row._sh||{t:'…',cls:'none',title:''};
+    tdS.textContent=_sh.t; tdS.title=_sh.title||'';
+    tdS.style.cssText='padding:6px 10px;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums;color:'+(_sh.cls==='work'?'#cbd5e1':_sh.cls==='off'?'#fbbf24':'#475569')+';';
 
     // Inbound + mini bar
     var tdI=document.createElement('td');
@@ -3646,7 +3718,7 @@ function renderAgentTable(entries){
     tdA.textContent=fmtTT(row.aht);
     tdA.style.cssText='padding:6px 10px;text-align:right;color:#2dd4bf;';
 
-    [tdN,tdI,tdO,tdAtt,tdOT,tdOR,tdT,tdA].forEach(function(td){tr.appendChild(td);});
+    [tdN,tdS,tdI,tdO,tdAtt,tdOT,tdOR,tdT,tdA].forEach(function(td){tr.appendChild(td);});
     tbody.appendChild(tr);
   });
 
