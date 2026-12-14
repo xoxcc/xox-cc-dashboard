@@ -3622,6 +3622,9 @@ function agShiftFor(row,dates){
   return {t:txt+ot, s:ti.start, title:title, cls:ti.work?'work':'off', code:top};
 }
 
+/* AHT red flag: >5 min, or >6 min for listed staff */
+var AG_AHT_6MIN=['amir amirul mohd khairi','sharifah nur sabrina syed mohd rizal barakbah','mohamad elham zickrie mohamad kushairi','fakhor al suyuf mumtaz','nur atikah jusoh','nur irdina najwa azlan'];
+function agAhtLimit(name){ var n=_agNorm(name); return AG_AHT_6MIN.some(function(x){return n===x||n.indexOf(x)===0||x.indexOf(n)===0;})?360:300; }
 let agSortCol=1, agSortDir=-1; // default: inbound desc
 
 
@@ -3716,7 +3719,10 @@ function renderAgentTable(entries){
     // Avg Talk
     var tdA=document.createElement('td');
     tdA.textContent=fmtTT(row.aht);
-    tdA.style.cssText='padding:6px 10px;text-align:right;color:#2dd4bf;';
+    var _ahtLim=agAhtLimit(row.name);
+    var _ahtHi=row.aht>_ahtLim;
+    tdA.style.cssText='padding:6px 10px;text-align:right;color:'+(_ahtHi?'#fff':'#2dd4bf')+';'+(_ahtHi?'background:#dc2626;font-weight:700;border-radius:4px;':'');
+    if(_ahtHi) tdA.title='AHT above '+(_ahtLim/60)+' min target';
 
     [tdN,tdS,tdI,tdO,tdAtt,tdOT,tdOR,tdT,tdA].forEach(function(td){tr.appendChild(td);});
     tbody.appendChild(tr);
