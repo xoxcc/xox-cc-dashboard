@@ -4018,6 +4018,8 @@ function showDashboard(token,user){
     loadLivechatFromSupabase();
     loadCSATFromSupabase();
     document.getElementById('loginScreen').style.display='none';
+    // Deep link: ?tab=lclive (e.g. from the LiveDesk "Open Live View" button) opens that tab after login
+    try{ var _qt=new URLSearchParams(location.search).get('tab'); if(_qt && document.getElementById('tab-'+_qt)) setTimeout(function(){ switchTab(_qt); }, 300); }catch(e){}
     var bar=document.getElementById('userBar');
     if(bar){bar.style.display='inline';bar.textContent='Signed in as '+name+' ('+role+')';}
     var sbar=document.getElementById('sidebarUserBar');
