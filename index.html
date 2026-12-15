@@ -615,6 +615,7 @@ ON CONFLICT (id) DO NOTHING;</code></div>
   <button class="tab-btn" onclick="switchTab('casedetail')" id="tab-casedetail"><i class="ti ti-phone-call" style="margin-right:5px;"></i>Case Detail</button>
   <button class="tab-btn" onclick="switchTab('attendance')" id="tab-attendance"><i class="ti ti-clock-hour-4" style="margin-right:5px;"></i>Attendance</button>
   <button class="tab-btn" onclick="switchTab('livechat')" id="tab-livechat"><i class="ti ti-message-circle" style="margin-right:5px;"></i>Livechat</button>
+  <button class="tab-btn" onclick="switchTab('lclive')" id="tab-lclive"><i class="ti ti-broadcast" style="margin-right:5px;"></i>Livechat Live</button>
   <button class="tab-btn" onclick="switchTab('csat')" id="tab-csat"><i class="ti ti-mood-smile" style="margin-right:5px;"></i>CSAT</button>
   <button class="tab-btn" onclick="switchTab('scorecard')" id="tab-scorecard"><i class="ti ti-trophy" style="margin-right:5px;"></i>TL Scorecard</button>
 </div>
@@ -5016,6 +5017,7 @@ function switchTab(tab){
     csFillMonths(); csRender();
     loadCSATFromSupabase();
   }
+  if(tab==='lclive') lclStart(); else lclStop();
   if(tab==='livechat'){
     buildLivechatDayFilter();
     buildLivechatChannelFilter();
@@ -5034,6 +5036,129 @@ function switchTab(tab){
   }
 }
 
+
+
+/* ══ LIVECHAT LIVE VIEW ══
+   Live numbers from the EngageLab LiveDesk console overview, pushed every 20 s
+   by the "XOX LiveDesk Live Relay" userscript to the livechat-relay edge
+   function, stored in cc_livechat_live (current) and cc_livechat_live_log. */
+var LCL_WARN = { unassigned:5, unattended:5, delayed:1 };   // amber at/above
+var LCL_BAD  = { unassigned:15, unattended:15, delayed:5 }; // red at/above
+var lclTimer=null, lclTrendTimer=null, lclPreset='today', lclChart=null, lclLast=null;
+
+function lclHeaders(){ return {'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}; }
+function lclStart(){
+  lclStop(); lclFetch(); lclLoadTrend();
+  lclTimer=setInterval(function(){ lclFetch(); }, 10000);
+  lclTrendTimer=setInterval(function(){ if(lclPreset==='today') lclLoadTrend(); }, 60000);
+}
+function lclStop(){ if(lclTimer) clearInterval(lclTimer); if(lclTrendTimer) clearInterval(lclTrendTimer); lclTimer=lclTrendTimer=null; }
+
+async function lclFetch(){
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/cc_livechat_live?id=eq.current&select=*',{headers:lclHeaders()});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var rows=await r.json();
+    lclLast=rows[0]||null;
+  }catch(e){ console.warn('Livechat live fetch failed:', e.message); }
+  lclRender();
+}
+
+function lclFmt(v){ return (v==null||isNaN(v))?'—':Number(v).toLocaleString(); }
+function lclSet(id, v, sub, tone){
+  var el=document.getElementById(id); if(!el) return;
+  el.textContent=lclFmt(v);
+  var s=document.getElementById(id+'Sub'); if(s) s.textContent=sub||'';
+  var c=el.parentElement; c.classList.remove('warn','bad','good'); if(tone) c.classList.add(tone);
+}
+function lclTone(key, v){
+  if(v==null) return '';
+  if(LCL_BAD[key]!=null && v>=LCL_BAD[key]) return 'bad';
+  if(LCL_WARN[key]!=null && v>=LCL_WARN[key]) return 'warn';
+  return '';
+}
+function lclAgo(ms){ var s=Math.round(ms/1000); if(s<60) return s+'s ago'; var m=Math.round(s/60); if(m<60) return m+' min ago'; return Math.round(m/60)+' h ago'; }
+
+function lclRender(){
+  var dot=document.getElementById('lclDot'), upd=document.getElementById('lclUpdated'), ban=document.getElementById('lclBanner');
+  if(!dot) return;
+  var row=lclLast, d=(row&&row.data)||{}, h=d.human||{}, a=d.agents||{}, ai=d.ai||{}, t=d.today||{};
+  var cap=row&&row.captured_at?new Date(row.captured_at):null, rec=row&&row.received_at?new Date(row.received_at):null;
+  var age=cap?Date.now()-cap.getTime():Infinity, recAge=rec?Date.now()-rec.getTime():Infinity;
+  var msg='', col='#64748b', banner='';
+  if(!row){ msg='No live data yet - the relay has not sent anything.'; banner='Open the LiveDesk console Overview on the relay PC (with the XOX LiveDesk Live Relay script installed).'; }
+  else if(row.status==='logged_out' && recAge<5*60000){ col='#dc2626'; msg='Relay PC is logged out of LiveDesk'; banner='The LiveDesk console on the relay PC has logged out. Log in again there - numbers below are from '+(cap?cap.toLocaleTimeString():'earlier')+'.'; }
+  else if(age<90000){ col='#16a34a'; msg='Live · updated '+lclAgo(age)+' ('+cap.toLocaleTimeString()+')'; }
+  else if(age<5*60000){ col='#d97706'; msg='Delayed · last update '+lclAgo(age); }
+  else { col='#dc2626'; msg='Relay offline · last update '+(cap?cap.toLocaleString():'never'); banner='No update for over 5 minutes. Check the relay PC is on, awake, and has the LiveDesk Overview open.'; }
+  dot.style.background=col; upd.textContent=msg;
+  ban.style.display=banner?'block':'none'; ban.textContent=banner;
+  ban.style.background=col==='#dc2626'?'rgba(220,38,38,.12)':'rgba(100,116,139,.12)';
+  ban.style.border='1px solid '+(col==='#dc2626'?'#dc2626':'var(--border2)'); ban.style.color='var(--text)';
+  // dim numbers when stale
+  var grid=document.getElementById('content-lclive'); grid.querySelectorAll('.lcl-val').forEach(function(v){ v.style.opacity=age<5*60000?'1':'.45'; });
+
+  lclSet('lclUnassigned', h.unassigned, 'waiting for an agent', lclTone('unassigned',h.unassigned));
+  lclSet('lclUnattended', h.unattended, 'no reply yet', lclTone('unattended',h.unattended));
+  lclSet('lclInProgress', h.in_progress, 'being handled');
+  lclSet('lclOpen', h.open, 'all open chats');
+  lclSet('lclDelayed', h.delayed, 'over response time', lclTone('delayed',h.delayed));
+  lclSet('lclOnline', a.online, 'available', 'good');
+  lclSet('lclBusy', a.busy, 'on break / busy');
+  lclSet('lclOffline', a.offline, 'logged off');
+  var load=(a.online>0&&h.open!=null)?Math.round(h.open/a.online*10)/10:null;
+  lclSet('lclLoad', load, a.online?('across '+a.online+' online'):'no agents online');
+  lclSet('lclNew', t.new_conversations, 'since 00:00');
+  lclSet('lclMsgs', t.user_messages, 'from customers');
+  lclSet('lclHumanResp', t.human_responses, t.human_responses_pct!=null?t.human_responses_pct+'% of replies':'');
+  lclSet('lclAiResp', t.ai_responses, t.ai_responses_pct!=null?t.ai_responses_pct+'% of replies':'');
+  lclSet('lclHandoff', ai.handoff, ai.handoff_pct!=null?ai.handoff_pct+'% of AI chats':'');
+  var hr=document.getElementById('lclHandoffRate'); lclSet('lclHandoffRate', ai.handoff_rate, 'AI → human'); if(hr&&ai.handoff_rate!=null) hr.textContent=ai.handoff_rate+'%';
+  lclSet('lclAiUnatt', ai.unattended, '');
+  lclSet('lclAiInProg', ai.in_progress, '');
+}
+// tick the "x s ago" label between fetches
+setInterval(function(){ var c=document.getElementById('content-lclive'); if(c && c.classList.contains('active')) lclRender(); }, 5000);
+
+function lclSetPreset(p){
+  lclPreset=p;
+  ['today','yesterday','monthly','custom'].forEach(function(k){ var b=document.getElementById('lclfp_'+k); if(b) b.className='fpreset'+(k===p?' active':''); });
+  var cr=document.getElementById('lclCustomRow'); if(cr) cr.style.display=(p==='custom')?'inline-flex':'none';
+  lclLoadTrend();
+}
+function lclRange(){
+  var now=new Date(), sod=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  if(lclPreset==='yesterday') return [new Date(sod.getTime()-864e5), sod];
+  if(lclPreset==='monthly') return [new Date(now.getFullYear(),now.getMonth(),1), now];
+  if(lclPreset==='custom'){
+    var f=document.getElementById('lclFrom').value, t=document.getElementById('lclTo').value;
+    if(!f||!t) return null;
+    var a=new Date(f+'T00:00:00'), b=new Date(t+'T00:00:00'); b=new Date(b.getTime()+864e5);
+    return a<b?[a,b]:null;
+  }
+  return [sod, now];
+}
+async function lclLoadTrend(){
+  var rg=lclRange(); if(!rg) return;
+  var rows=[];
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/livechat_live_series',{method:'POST',
+      headers:Object.assign({'Content-Type':'application/json'},lclHeaders()),
+      body:JSON.stringify({p_from:rg[0].toISOString(), p_to:rg[1].toISOString()})});
+    if(r.ok) rows=await r.json();
+  }catch(e){ console.warn('Livechat live trend failed:', e.message); }
+  var multiDay=(rg[1]-rg[0])>2*864e5;
+  var labels=rows.map(function(x){ var d=new Date(x.bucket); return multiDay? d.toLocaleDateString([], {day:'2-digit',month:'short'})+' '+d.toLocaleTimeString([], {hour:'2-digit'}) : d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}); });
+  var empty=document.getElementById('lclTrendEmpty'); if(empty) empty.style.display=rows.length?'none':'flex';
+  var ds=[['Unassigned','unassigned','#f59e0b'],['Unattended','unattended','#ef4444'],['In Progress','in_progress','#3b82f6'],['Open','open','#94a3b8'],['Agents online','online','#22c55e']]
+    .map(function(c){ return {label:c[0], data:rows.map(function(x){return x[c[1]]==null?null:Number(x[c[1]]);}), borderColor:c[2], backgroundColor:c[2], borderWidth:2, pointRadius:0, tension:.25, borderDash:c[1]==='online'?[5,4]:[]}; });
+  var cv=document.getElementById('lclTrendChart'); if(!cv) return;
+  if(lclChart){ lclChart.data.labels=labels; lclChart.data.datasets.forEach(function(d,i){ d.data=ds[i].data; }); lclChart.update('none'); return; }
+  lclChart=new Chart(cv,{type:'line',data:{labels:labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{labels:{color:getComputedStyle(document.body).getPropertyValue('--text2')||'#94a3b8',boxWidth:12,font:{size:11}}}},
+    scales:{x:{ticks:{color:'#64748b',maxTicksLimit:12,font:{size:10}},grid:{display:false}},y:{beginAtZero:true,ticks:{color:'#64748b',precision:0,font:{size:10}},grid:{color:'rgba(100,116,139,.15)'}}}}});
+}
 
 /* ══ CSAT REPORT ══ */
 var csData={};   // month -> {a:[[name,case,serve,resp,s1,s2,s3,s4]],t:{sat,score,resp}}
@@ -10480,6 +10605,67 @@ checkSession();
   <div class="card" style="margin-bottom:14px;"><div style="font-size:12px;font-weight:600;margin-bottom:8px;"><i class="ti ti-user-star" style="color:#93c5fd;"></i> Team performance <span style="font-weight:400;color:var(--text3);">(click a TL for agent detail)</span></div><div style="overflow-x:auto;" id="csTeamBody"></div></div>
   <div class="card"><div style="font-size:12px;font-weight:600;margin-bottom:8px;"><i class="ti ti-users"></i> Individual performance <span style="font-weight:400;color:var(--text3);">(ranked by CSAT score; click an agent for monthly history)</span></div><div style="overflow-x:auto;" id="csAgentBody"></div>
   <div id="csNote" style="font-size:10px;color:var(--text3);margin-top:8px;"></div></div>
+</div>
+
+<div class="tab-content" id="content-lclive">
+  <style>
+    .lcl-sec{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin:16px 0 8px;font-weight:600;}
+    .lcl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;}
+    .lcl-card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;transition:border-color .2s;}
+    .lcl-lbl{font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;}
+    .lcl-val{font-size:30px;font-weight:700;color:var(--text);line-height:1.1;font-variant-numeric:tabular-nums;}
+    .lcl-sub{font-size:11px;color:var(--text3);margin-top:2px;min-height:14px;}
+    .lcl-card.warn{border-color:#d97706;} .lcl-card.warn .lcl-val{color:#f59e0b;}
+    .lcl-card.bad{border-color:#dc2626;} .lcl-card.bad .lcl-val{color:#f87171;}
+    .lcl-card.good .lcl-val{color:#4ade80;}
+    #lclBanner{display:none;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:10px;}
+  </style>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px;">
+    <div>
+      <div style="font-size:16px;font-weight:700;color:var(--text);"><i class="ti ti-broadcast" style="color:#3b82f6;margin-right:8px;"></i>Livechat Live View <span style="font-size:11px;font-weight:500;color:var(--text3);">· EngageLab LiveDesk</span></div>
+      <div style="font-size:11px;color:var(--text3);margin-top:3px;"><span id="lclDot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#64748b;margin-right:6px;vertical-align:middle;"></span><span id="lclUpdated">Waiting for data…</span></div>
+    </div>
+  </div>
+  <div id="lclBanner"></div>
+
+  <div class="lcl-sec">Human agent queue</div>
+  <div class="lcl-grid">
+    <div class="lcl-card"><div class="lcl-lbl">Unassigned</div><div class="lcl-val" id="lclUnassigned">—</div><div class="lcl-sub" id="lclUnassignedSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Unattended</div><div class="lcl-val" id="lclUnattended">—</div><div class="lcl-sub" id="lclUnattendedSub"></div></div><div class="lcl-card"><div class="lcl-lbl">In Progress</div><div class="lcl-val" id="lclInProgress">—</div><div class="lcl-sub" id="lclInProgressSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Open</div><div class="lcl-val" id="lclOpen">—</div><div class="lcl-sub" id="lclOpenSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Delayed</div><div class="lcl-val" id="lclDelayed">—</div><div class="lcl-sub" id="lclDelayedSub"></div></div>
+  </div>
+
+  <div class="lcl-sec">Agents</div>
+  <div class="lcl-grid">
+    <div class="lcl-card"><div class="lcl-lbl">Online</div><div class="lcl-val" id="lclOnline">—</div><div class="lcl-sub" id="lclOnlineSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Busy</div><div class="lcl-val" id="lclBusy">—</div><div class="lcl-sub" id="lclBusySub"></div></div><div class="lcl-card"><div class="lcl-lbl">Offline</div><div class="lcl-val" id="lclOffline">—</div><div class="lcl-sub" id="lclOfflineSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Open chats per online agent</div><div class="lcl-val" id="lclLoad">—</div><div class="lcl-sub" id="lclLoadSub"></div></div>
+  </div>
+
+  <div class="lcl-sec">Today</div>
+  <div class="lcl-grid">
+    <div class="lcl-card"><div class="lcl-lbl">New Conversations</div><div class="lcl-val" id="lclNew">—</div><div class="lcl-sub" id="lclNewSub"></div></div><div class="lcl-card"><div class="lcl-lbl">User Messages</div><div class="lcl-val" id="lclMsgs">—</div><div class="lcl-sub" id="lclMsgsSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Human Responses</div><div class="lcl-val" id="lclHumanResp">—</div><div class="lcl-sub" id="lclHumanRespSub"></div></div><div class="lcl-card"><div class="lcl-lbl">AI Agent Responses</div><div class="lcl-val" id="lclAiResp">—</div><div class="lcl-sub" id="lclAiRespSub"></div></div>
+  </div>
+
+  <div class="lcl-sec">AI agent</div>
+  <div class="lcl-grid">
+    <div class="lcl-card"><div class="lcl-lbl">Hand-off to human</div><div class="lcl-val" id="lclHandoff">—</div><div class="lcl-sub" id="lclHandoffSub"></div></div><div class="lcl-card"><div class="lcl-lbl">Hand-off Rate</div><div class="lcl-val" id="lclHandoffRate">—</div><div class="lcl-sub" id="lclHandoffRateSub"></div></div><div class="lcl-card"><div class="lcl-lbl">AI Unattended</div><div class="lcl-val" id="lclAiUnatt">—</div><div class="lcl-sub" id="lclAiUnattSub"></div></div><div class="lcl-card"><div class="lcl-lbl">AI In Progress</div><div class="lcl-val" id="lclAiInProg">—</div><div class="lcl-sub" id="lclAiInProgSub"></div></div>
+  </div>
+
+  <div class="lcl-sec" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <span>Queue trend</span>
+    <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;text-transform:none;letter-spacing:0;font-weight:400;">
+      <button class="fpreset active" id="lclfp_today" onclick="lclSetPreset('today')">Today</button>
+      <button class="fpreset" id="lclfp_yesterday" onclick="lclSetPreset('yesterday')">Yesterday</button>
+      <button class="fpreset" id="lclfp_monthly" onclick="lclSetPreset('monthly')">Monthly</button>
+      <button class="fpreset" id="lclfp_custom" onclick="lclSetPreset('custom')"><i class="ti ti-calendar" style="font-size:11px;margin-right:3px;"></i>Custom Range</button>
+      <span id="lclCustomRow" style="display:none;align-items:center;gap:6px;font-size:11px;color:var(--text3);">
+        <input type="date" id="lclFrom" onchange="lclLoadTrend()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;"> to
+        <input type="date" id="lclTo" onchange="lclLoadTrend()" style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;">
+      </span>
+    </span>
+  </div>
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:12px;height:280px;position:relative;">
+    <canvas id="lclTrendChart"></canvas>
+    <div id="lclTrendEmpty" style="display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:12px;color:var(--text3);">No live data recorded for this period yet.</div>
+  </div>
+  <div style="font-size:11px;color:var(--text3);margin-top:8px;">Numbers come from the LiveDesk console overview (All Teams), relayed every 20 s from the PC that has the console open. Trend is averaged per 5 min (per hour for ranges over 2 days).</div>
 </div>
 
 <div class="tab-content" id="content-livechat">
