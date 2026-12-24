@@ -9323,7 +9323,7 @@ function computeLivechatSummary(day){
   convos.forEach(function(c){ var k=c.agent||'(Unassigned)'; if(!byAgent[k]) byAgent[k]=[]; byAgent[k].push(c); });
   // Chats with no agent are shown in their own block, not ranked with the agents; Share = share of agent-handled chats
   var unasList=byAgent['(Unassigned)']||[], assignedTotal=total-unasList.length;
-  var unassignedStat=groupStats(unasList); unassignedStat.hourUnres=[]; for(var _h=0;_h<24;_h++) unassignedStat.hourUnres.push(0); unasList.forEach(function(c){ if(c.resolutionType==='unresolved'){ var hh=+c.hour; if(hh>=0&&hh<24) unassignedStat.hourUnres[hh]++; } }); unassignedStat.share= total?(unasList.length/total*100):0;
+  var unassignedStat=groupStats(unasList); unassignedStat.name='(Unassigned)'; unassignedStat.hourUnres=[]; for(var _h=0;_h<24;_h++) unassignedStat.hourUnres.push(0); unasList.forEach(function(c){ if(c.resolutionType==='unresolved'){ var hh=+c.hour; if(hh>=0&&hh<24) unassignedStat.hourUnres[hh]++; } }); unassignedStat.share= total?(unasList.length/total*100):0;
   var agentRows=Object.keys(byAgent).filter(function(k){return k!=='(Unassigned)';}).map(function(k){
     var st=groupStats(byAgent[k]);
     st.name=k; st.share= assignedTotal? (st.count/assignedTotal*100):0;
@@ -9398,7 +9398,7 @@ function computeLivechatSummary(day){
     total:total, open:open, closed:closed, empty:empty, aiOnly:aiOnly,
     custMsgTotal:custMsgTotal, agMsgTotal:agMsgTotal, aiMsgTotal:aiMsgTotal,
     medFRT:medFRT, medAHT:medAHT,
-    channelRows:channelRows, agentRows:agentRows, unassignedStat:unassignedStat, hourRows:hourRows,
+    channelRows:channelRows, agentRows:agentRows, unassignedStat:unassignedStat, assignedTotal:assignedTotal, allTotal:total, hourRows:hourRows,
     waFailed:waFailed, slowCount:slowCount, firstAt:firstAt, lastAt:lastAt,
     unassignedTotal:unassigned.length, unassignedRows:unassignedRows, channelNames:channelNames,
     crossTab:crossTab, hourChan:hourChan, openList:openList, repeatList:repeatList, repMin:repMin
@@ -9591,7 +9591,8 @@ function lcFmtDT(iso){
   var d=new Date(iso); if(isNaN(d)) return '—';
   return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
-var lcAgSortCol=1, lcAgSortDir=-1;
+var lcAgSortCol=1, lcAgSortDir=-1, lcAgIncUn=true;   // true = agent table also lists the (Unassigned) row and Share is out of all chats
+function lcToggleUn(){ lcAgIncUn=!lcAgIncUn; renderLivechat(); }
 function sortLCAgentTable(col){
   if(lcAgSortCol===col) lcAgSortDir*=-1; else { lcAgSortCol=col; lcAgSortDir=-1; }
   renderLivechat();
@@ -9668,7 +9669,12 @@ function renderLivechat(){
     if(!th) return;
     th.textContent = labels[i]+(lcAgSortCol===i?(lcAgSortDir===1?' ↑':' ↓'):' ⇅');
   });
-  var sortedAgents=s.agentRows.slice().sort(function(a,b){
+  var agBase=lcAgIncUn?s.allTotal:s.assignedTotal;
+  var agList=s.agentRows.slice(); if(lcAgIncUn&&s.unassignedStat.count) agList.push(s.unassignedStat);
+  agList=agList.map(function(r){ var c=Object.assign({},r); c.share=agBase?(r.count/agBase*100):0; return c; });
+  var tgl=document.getElementById('lcAgToggle');
+  if(tgl){ tgl.textContent=lcAgIncUn?'Showing: all chats incl. (Unassigned) — click for agents only':'Showing: agents only — click to include (Unassigned)'; }
+  var sortedAgents=agList.sort(function(a,b){
     if(lcAgSortCol===0) return lcAgSortDir*(a.name<b.name?-1:a.name>b.name?1:0);
     var keys=['name','count','open','human','collab','ai','unresolved','medFRT','medAHT','share'];
     var av=a[keys[lcAgSortCol]], bv=b[keys[lcAgSortCol]];
@@ -9691,7 +9697,7 @@ function renderLivechat(){
           var top=hu.map(function(v,i){return [i,v];}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).filter(function(x){return x[1]>0;}).map(function(x){return String(x[0]).padStart(2,'0')+':00 ('+x[1]+')';}).join(', ');
           return '<div style="margin-top:10px;"><div style="font-size:11px;color:var(--text2);margin-bottom:4px;">Unresolved by hour — busiest: <b>'+top+'</b></div><div style="display:flex;align-items:flex-end;gap:2px;overflow-x:auto;">'+bars+'</div></div>';
         })():'')+
-        '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Unresolved = the chat ended without the AI or an agent resolving it. The table below counts agents only; Share is out of agent-handled chats.</div>';
+        '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Unresolved = the chat ended without the AI or an agent resolving it. Use the button above to include or leave out the (Unassigned) row in the table.</div>';
     }
   }
   var ab=document.getElementById('lcAgentBody');
@@ -10701,7 +10707,7 @@ checkSession();
 
   <!-- By Agent -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
-    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-users" style="margin-right:5px;"></i>By Agent <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(click column to sort)</span></div>
+    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-users" style="margin-right:5px;"></i>By Agent <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(click column to sort)</span> <button id="lcAgToggle" onclick="lcToggleUn()" style="margin-left:10px;font-size:11px;text-transform:none;letter-spacing:0;padding:3px 10px;border-radius:12px;cursor:pointer;border:1px solid var(--border2);background:transparent;color:#60a5fa;"></button></div>
     <div id="lcUnasStrip" style="display:none;background:var(--bg);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;"></div>
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
