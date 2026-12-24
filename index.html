@@ -3622,9 +3622,30 @@ function agShiftFor(row,dates){
   return {t:txt+ot, s:ti.start, title:title, cls:ti.work?'work':'off', code:top};
 }
 
-/* AHT red flag: >5 min, or >6 min for listed staff */
+/* AHT red flag (from 1 Nov 2026): >5 min for existing staff, >6 min for new staff in their first 3 months on the floor.
+   New staff come from app_settings.floor_start_dates (loaded once); the fixed list below is only the fallback until it loads. */
 var AG_AHT_6MIN=['amir amirul mohd khairi','sharifah nur sabrina syed mohd rizal barakbah','mohamad elham zickrie mohamad kushairi','fakhor al suyuf mumtaz','nur atikah jusoh','nur irdina najwa azlan'];
-function agAhtLimit(name){ var n=_agNorm(name); return AG_AHT_6MIN.some(function(x){return n===x||n.indexOf(x)===0||x.indexOf(n)===0;})?360:300; }
+var _agNewMap=null, _agNewLoading=false;
+function agLoadNewStaff(){
+  if(_agNewMap||_agNewLoading||typeof attSumFetch!=='function') return;
+  _agNewLoading=true;
+  Promise.all([attSumFetch('staff?select=id,name'),attSumFetch('app_settings?select=value&key=eq.floor_start_dates')]).then(function(r){
+    var fl={}; try{ fl=JSON.parse(r[1][0].value)||{}; }catch(e){}
+    var m={}; (r[0]||[]).forEach(function(st){ if(fl[st.id]) m[_agNorm(st.name)]=fl[st.id]; });
+    _agNewMap=m; if(window._lastAgentData) renderAgentTable(window._lastAgentData);
+  }).catch(function(){ _agNewLoading=false; });
+}
+function agAhtLimit(name){
+  var n=_agNorm(name), hit=function(x){return n===x||n.indexOf(x)===0||x.indexOf(n)===0;};
+  if(_agNewMap){
+    var k=Object.keys(_agNewMap).filter(hit)[0]; if(!k) return 300;
+    var f=_agNewMap[k]; if(f==='training') return 360;
+    if(/^\d{4}-\d{2}-\d{2}$/.test(f)){ var e=new Date(f+'T00:00:00'); e.setMonth(e.getMonth()+3); return new Date()<=e?360:300; }
+    return 300;
+  }
+  agLoadNewStaff();
+  return AG_AHT_6MIN.some(hit)?360:300;
+}
 let agSortCol=1, agSortDir=-1; // default: inbound desc
 
 
@@ -5252,10 +5273,11 @@ function scRange(){
 }
 function scMS(sec){ sec=Math.round(sec); return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'); }
 function scAhtTarget(id,floor,date){
-  // 4:40 standard; new starters get 5:00 for their first 3 months on the floor
-  var f=floor&&floor[id];
-  if(f&&/^\d{4}-\d{2}-\d{2}$/.test(f)){ var e=new Date(f+'T00:00:00'); e.setMonth(e.getMonth()+3); if(date>=f&&date<=scISO(e)) return 300; }
-  return 280;
+  // From 1 Nov 2026: 5:00 for existing staff, 6:00 for new starters in their first 3 months on the floor.
+  // Before 1 Nov 2026 the old targets stay: 4:40 standard, 5:00 for new starters.
+  var nw=date>='2026-11-01', f=floor&&floor[id], isNew=false;
+  if(f&&/^\d{4}-\d{2}-\d{2}$/.test(f)){ var e=new Date(f+'T00:00:00'); e.setMonth(e.getMonth()+3); isNew=(date>=f&&date<=scISO(e)); }
+  return nw?(isNew?360:300):(isNew?300:280);
 }
 var _scCfg=null, _scAdhCache={};
 function scToMin(t){ var p=String(t||'0:0').split(':'); return (+p[0])*60+(+p[1]||0); }
@@ -5380,7 +5402,7 @@ async function scRender(){
   var excluded=Object.values(ag).filter(function(o){ return o.start&&o.start>to; });
   var agents=Object.values(ag).filter(function(o){ return !(o.start&&o.start>to); });
   function fin(o){
-    o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:280; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
+    o.aht=o.calls?o.ahtW/o.calls:null; o.ahtT=o.calls?o.ahtTW/o.calls:300; o.sla3p=o.sla?o.sla3/o.sla:null; o.cpp=o.calls?o.cases/o.calls:null;
     o.attp=o.wd?Math.max(0,(o.wd-o.mc)/o.wd):null; o.punct=(o.wd&&o.sched>0)?Math.max(0,(o.wd-o.late)/o.wd):null; o.adh=o.adhN?o.adhOK/o.adhN:null;
     o.sat=o.cr?o.cs/o.cr:null; o.rr=o.cv?o.cr/o.cv:null; return o;
   }
@@ -5411,7 +5433,7 @@ async function scRender(){
     +list.map(function(o){ return row(o,'<td style="padding:6px 8px;color:var(--text);">'+escapeHtml(o.name)+' <span style="color:var(--text3);font-size:10px;">'+escapeHtml(o.tl)+'</span></td>'); }).join('')+'</tbody></table>';
   var notes=['Attendance = (scheduled working days − MC days) ÷ scheduled working days, e.g. 22 ÷ 24 = 91.7% — same as CC Schedule (half-day AL counts 0.5; AL, RL, PH and off days are not counted; days not yet reached are not counted; staff in training are excluded). Late = first login after the rostered start (to the minute). Punctuality = (scheduled working days − late days) ÷ scheduled working days. Pass mark for Punctuality and Attendance: 90%.',
     'Adherence = (time logged in + planned breaks/tasks) ÷ scheduled shift time, calculated per day exactly as the CC Schedule Adherence page does (uses the break plan, tasks, OT and the data captured so far). Days on MC/leave are not counted.',
-    'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 4:40 (≤ 5:00 for new starters in their first 3 months on the floor; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
+    'Pass marks: Issue SLA ≥ 90% (cases closed within 3 days ÷ all cases), Cases / Calls ≥ 98% (cases created ÷ inbound calls), AHT ≤ 5:00 (≤ 6:00 for new starters in their first 3 months on the floor; before 1 Nov 2026: 4:40 and 5:00; shown in red when over). AHT is weighted by calls. Calls and AHT come from the call data (from July 2026).'];
   var exTxt=excluded.map(function(o){ return o.name.split(' ').slice(0,2).join(' ')+(o.start==='9999-12-31'?' (training)':' (from '+o.start+')'); });
   notes.push('Not counted in TL performance: new starters during training and for their first 7 days on the floor'+(exTxt.length?' — currently excluded: '+exTxt.join(', ')+'.':'.'));
   if(!attOK) notes.push('⚠ CC Schedule roster could not be loaded — attendance unavailable.');
