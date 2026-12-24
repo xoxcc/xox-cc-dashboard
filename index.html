@@ -9323,7 +9323,7 @@ function computeLivechatSummary(day){
   convos.forEach(function(c){ var k=c.agent||'(Unassigned)'; if(!byAgent[k]) byAgent[k]=[]; byAgent[k].push(c); });
   // Chats with no agent are shown in their own block, not ranked with the agents; Share = share of agent-handled chats
   var unasList=byAgent['(Unassigned)']||[], assignedTotal=total-unasList.length;
-  var unassignedStat=groupStats(unasList); unassignedStat.share= total?(unasList.length/total*100):0;
+  var unassignedStat=groupStats(unasList); unassignedStat.hourUnres=[]; for(var _h=0;_h<24;_h++) unassignedStat.hourUnres.push(0); unasList.forEach(function(c){ if(c.resolutionType==='unresolved'){ var hh=+c.hour; if(hh>=0&&hh<24) unassignedStat.hourUnres[hh]++; } }); unassignedStat.share= total?(unasList.length/total*100):0;
   var agentRows=Object.keys(byAgent).filter(function(k){return k!=='(Unassigned)';}).map(function(k){
     var st=groupStats(byAgent[k]);
     st.name=k; st.share= assignedTotal? (st.count/assignedTotal*100):0;
@@ -9685,6 +9685,12 @@ function renderLivechat(){
       ue.innerHTML='<div style="font-weight:600;color:var(--text);margin-bottom:6px;">Not handled by an agent <span style="font-weight:400;color:var(--text3);">· '+us.count+' chats ('+us.share.toFixed(1)+'% of all)</span> <a href="#" onclick="lcOpenDrill(\'(Unassigned)\');return false;" style="margin-left:8px;color:#60a5fa;font-size:11px;">see the chats</a></div>'+
         pill('AI resolved',us.ai,'#2dd4bf')+'<a href="#" onclick="lcOpenDrill(\'(Unassigned)\',\'unresolved\');return false;" style="text-decoration:none;" title="List the unresolved chats">'+pill('Unresolved ›',us.unresolved,'#f87171')+'</a>'+pill('Empty (no messages)',us.empty,'var(--text3)')+
         (noName?pill('Human/Collab with no agent name',noName,'#60a5fa'):'')+
+        (us.unresolved?(function(){
+          var hu=us.hourUnres, mx=Math.max.apply(null,hu.concat([1])), first=-1,last=-1; hu.forEach(function(v,i){ if(v){ if(first<0) first=i; last=i; } });
+          var bars=''; for(var i=first;i<=last;i++){ var v=hu[i]; bars+='<div title="'+String(i).padStart(2,'0')+':00 — '+v+' unresolved" style="display:flex;flex-direction:column;align-items:center;width:30px;"><span style="font-size:10px;color:#f87171;height:14px;">'+(v||'')+'</span><div style="width:16px;height:'+Math.max(2,Math.round(v/mx*44))+'px;background:#f87171;border-radius:2px;opacity:'+(v?1:.25)+';"></div><span style="font-size:9px;color:var(--text3);margin-top:2px;">'+String(i).padStart(2,'0')+'</span></div>'; }
+          var top=hu.map(function(v,i){return [i,v];}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).filter(function(x){return x[1]>0;}).map(function(x){return String(x[0]).padStart(2,'0')+':00 ('+x[1]+')';}).join(', ');
+          return '<div style="margin-top:10px;"><div style="font-size:11px;color:var(--text2);margin-bottom:4px;">Unresolved by hour — busiest: <b>'+top+'</b></div><div style="display:flex;align-items:flex-end;gap:2px;overflow-x:auto;">'+bars+'</div></div>';
+        })():'')+
         '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Unresolved = the chat ended without the AI or an agent resolving it. The table below counts agents only; Share is out of agent-handled chats.</div>';
     }
   }
