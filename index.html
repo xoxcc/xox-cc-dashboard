@@ -9486,7 +9486,7 @@ function computeLivechatTrend(){
     };
   });
 }
-var lcDrillAgent=null;
+var lcDrillAgent=null, lcDrillRes='';
 function renderLivechatHourChart(s){
   var cv=document.getElementById('lcHourChart');
   if(!cv || typeof Chart==='undefined' || typeof charts==='undefined') return;
@@ -9545,13 +9545,14 @@ function renderLivechatDailyChart(trend){
       scales:{x:{ticks:{color:TC,font:{size:10},autoSkip:true,maxTicksLimit:31},grid:{color:GC}},y:{ticks:{color:TC},grid:{color:GC},beginAtZero:true,suggestedMax:maxV*1.18}}}
   });
 }
-function lcOpenDrill(name){
-  lcDrillAgent=name;
+function lcDrillSetRes(r){ lcDrillRes=r||''; renderLivechatDrill(); }
+function lcOpenDrill(name,res){
+  lcDrillAgent=name; lcDrillRes=res||'';
   renderLivechatDrill();
   var el=document.getElementById('lcDrillPanel');
   if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
 }
-function lcCloseDrill(){ lcDrillAgent=null; renderLivechatDrill(); }
+function lcCloseDrill(){ lcDrillAgent=null; lcDrillRes=''; renderLivechatDrill(); }
 function renderLivechatDrill(){
   var panel=document.getElementById('lcDrillPanel');
   if(!panel) return;
@@ -9559,10 +9560,19 @@ function renderLivechatDrill(){
   var sel=document.getElementById('lcDaySel');
   var day=sel?sel.value:'';
   var list=lcApplyFilters(lcGetConvos(day)).filter(function(c){return (c.agent||'(Unassigned)')===lcDrillAgent;});
+  var drillRes=function(c){ return c.totalMessages===0?'empty':c.resolutionType; };
+  var resCnt={}; list.forEach(function(c){ var k=drillRes(c); resCnt[k]=(resCnt[k]||0)+1; });
+  if(lcDrillRes) list=list.filter(function(c){return drillRes(c)===lcDrillRes;});
   list.sort(function(a,b){return b.createdAt.localeCompare(a.createdAt);});
   var TH='padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--text3);', TD='padding:6px 10px;', BR='border-bottom:1px solid var(--border);';
   function th(t,al){ return '<th style="'+TH+'text-align:'+(al||'left')+';">'+t+'</th>'; }
   var h='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><div style="font-size:12px;font-weight:700;color:var(--text);"><i class="ti ti-user-search" style="margin-right:6px;"></i>'+lcEsc(lcDrillAgent)+' — '+list.length+' conversation(s)</div><button onclick="lcCloseDrill()" style="background:none;border:1px solid var(--border2);border-radius:6px;color:var(--text2);padding:3px 10px;font-size:11px;cursor:pointer;">Close</button></div>';
+  var chips='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">';
+  [['','All'],['unresolved','Unresolved'],['ai','AI'],['human','Human'],['collab','Collab'],['empty','Empty']].forEach(function(o){
+    var on=(lcDrillRes===o[0]), n=o[0]?(resCnt[o[0]]||0):Object.keys(resCnt).reduce(function(a,k){return a+resCnt[k];},0);
+    chips+='<button onclick="lcDrillSetRes(\''+o[0]+'\')" style="font-size:11px;padding:3px 10px;border-radius:12px;cursor:pointer;border:1px solid '+(on?'#60a5fa':'var(--border2)')+';background:'+(on?'rgba(96,165,250,.15)':'transparent')+';color:'+(on?'#60a5fa':'var(--text2)')+';">'+o[1]+' '+n+'</button>';
+  });
+  h+=chips+'</div>';
   h+='<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid var(--border2);">'+th('Created')+th('Display ID')+th('Channel')+th('Customer')+th('Status')+th('Resolution')+th('FRT','right')+th('AHT','right')+th('Msgs (cust/agent/AI)','right')+'</tr></thead><tbody>';
   list.forEach(function(c){
     var res = c.totalMessages===0 ? 'empty' : c.resolutionType;
@@ -9673,7 +9683,7 @@ function renderLivechat(){
       var noName=us.human+us.collab;
       ue.style.display='';
       ue.innerHTML='<div style="font-weight:600;color:var(--text);margin-bottom:6px;">Not handled by an agent <span style="font-weight:400;color:var(--text3);">· '+us.count+' chats ('+us.share.toFixed(1)+'% of all)</span> <a href="#" onclick="lcOpenDrill(\'(Unassigned)\');return false;" style="margin-left:8px;color:#60a5fa;font-size:11px;">see the chats</a></div>'+
-        pill('AI resolved',us.ai,'#2dd4bf')+pill('Unresolved',us.unresolved,'#f87171')+pill('Empty (no messages)',us.empty,'var(--text3)')+
+        pill('AI resolved',us.ai,'#2dd4bf')+'<a href="#" onclick="lcOpenDrill(\'(Unassigned)\',\'unresolved\');return false;" style="text-decoration:none;" title="List the unresolved chats">'+pill('Unresolved ›',us.unresolved,'#f87171')+'</a>'+pill('Empty (no messages)',us.empty,'var(--text3)')+
         (noName?pill('Human/Collab with no agent name',noName,'#60a5fa'):'')+
         '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Unresolved = the chat ended without the AI or an agent resolving it. The table below counts agents only; Share is out of agent-handled chats.</div>';
     }
