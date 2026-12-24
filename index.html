@@ -9323,9 +9323,9 @@ function computeLivechatSummary(day){
   convos.forEach(function(c){ var k=c.agent||'(Unassigned)'; if(!byAgent[k]) byAgent[k]=[]; byAgent[k].push(c); });
   // Chats with no agent are shown in their own block, not ranked with the agents; Share = share of agent-handled chats
   var unasList=byAgent['(Unassigned)']||[], assignedTotal=total-unasList.length;
-  var unassignedStat=groupStats(unasList); unassignedStat.name='(Unassigned)'; unassignedStat.hourUnres=[]; for(var _h=0;_h<24;_h++) unassignedStat.hourUnres.push(0); unasList.forEach(function(c){ if(c.resolutionType==='unresolved'){ var hh=+c.hour; if(hh>=0&&hh<24) unassignedStat.hourUnres[hh]++; } }); unassignedStat.share= total?(unasList.length/total*100):0;
+  var unassignedStat=groupStats(unasList); unassignedStat.name='(Unassigned)'; unassignedStat.channels=lcChanCounts(unasList); unassignedStat.hourUnres=[]; for(var _h=0;_h<24;_h++) unassignedStat.hourUnres.push(0); unasList.forEach(function(c){ if(c.resolutionType==='unresolved'){ var hh=+c.hour; if(hh>=0&&hh<24) unassignedStat.hourUnres[hh]++; } }); unassignedStat.share= total?(unasList.length/total*100):0;
   var agentRows=Object.keys(byAgent).filter(function(k){return k!=='(Unassigned)';}).map(function(k){
-    var st=groupStats(byAgent[k]);
+    var st=groupStats(byAgent[k]); st.channels=lcChanCounts(byAgent[k]);
     st.name=k; st.share= assignedTotal? (st.count/assignedTotal*100):0;
     return st;
   }).sort(function(a,b){return b.count-a.count;});
@@ -9591,6 +9591,12 @@ function lcFmtDT(iso){
   var d=new Date(iso); if(isNaN(d)) return '—';
   return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
+function lcChanCounts(list){ var m={}; list.forEach(function(c){ var k=c.channel||'(none)'; m[k]=(m[k]||0)+1; }); return m; }
+function lcChanCell(m){
+  var ks=Object.keys(m||{}).sort(function(a,b){return m[b]-m[a];});
+  if(!ks.length) return '<span style="color:var(--text3);">—</span>';
+  return ks.map(function(k){ return '<span style="display:inline-block;margin:1px 4px 1px 0;padding:1px 8px;border-radius:10px;background:rgba(96,165,250,.12);color:#93c5fd;font-size:11px;white-space:nowrap;">'+lcEsc(k)+' <b style="color:var(--text);">'+m[k]+'</b></span>'; }).join('');
+}
 var lcAgSortCol=1, lcAgSortDir=-1, lcAgIncUn=true;   // true = agent table also lists the (Unassigned) row and Share is out of all chats
 function lcToggleUn(){ lcAgIncUn=!lcAgIncUn; renderLivechat(); }
 function sortLCAgentTable(col){
@@ -9706,6 +9712,7 @@ function renderLivechat(){
     var tr=document.createElement('tr');
     tr.style.borderBottom='1px solid var(--border)';
     tr.innerHTML='<td data-n="'+lcEsc(r.name)+'" onclick="lcOpenDrill(this.dataset.n)" title="Click to see this agent\'s conversations" style="padding:7px 10px;color:var(--text);font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:transparent;" onmouseover="this.style.textDecorationColor=\'#60a5fa\'" onmouseout="this.style.textDecorationColor=\'transparent\'">'+lcEsc(r.name)+'</td>'+
+      '<td style="padding:7px 10px;">'+lcChanCell(r.channels)+'</td>'+
       '<td style="padding:7px 10px;text-align:right;color:var(--text);">'+r.count+'</td>'+
       '<td style="padding:7px 10px;text-align:right;color:#fb923c;">'+r.open+'</td>'+
       '<td style="padding:7px 10px;text-align:right;color:#4ade80;">'+r.human+'</td>'+
@@ -9717,7 +9724,7 @@ function renderLivechat(){
       '<td style="padding:7px 10px;text-align:right;color:var(--text3);">'+r.share.toFixed(1)+'%</td>';
     ab.appendChild(tr);
   });
-  if(!sortedAgents.length) ab.innerHTML='<tr><td colspan="10" style="padding:18px;text-align:center;color:var(--text3);">No conversations match the current filters.</td></tr>';
+  if(!sortedAgents.length) ab.innerHTML='<tr><td colspan="11" style="padding:18px;text-align:center;color:var(--text3);">No conversations match the current filters.</td></tr>';
 
   // Volume by Hour — full breakdown per hour
   var hb=document.getElementById('lcHourBody');
@@ -10713,6 +10720,7 @@ checkSession();
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead><tr style="border-bottom:2px solid var(--border2);">
           <th onclick="sortLCAgentTable(0)" id="lcath0" style="padding:7px 10px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);cursor:pointer;">Agent</th>
+          <th style="padding:7px 10px;text-align:left;font-size:10px;text-transform:uppercase;color:var(--text3);">Platform</th>
           <th onclick="sortLCAgentTable(1)" id="lcath1" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:var(--text3);cursor:pointer;">Conversations</th>
           <th onclick="sortLCAgentTable(2)" id="lcath2" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#fb923c;cursor:pointer;">Open</th>
           <th onclick="sortLCAgentTable(3)" id="lcath3" style="padding:7px 10px;text-align:right;font-size:10px;text-transform:uppercase;color:#4ade80;cursor:pointer;">Human</th>
