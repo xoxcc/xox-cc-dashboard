@@ -9321,9 +9321,12 @@ function computeLivechatSummary(day){
 
   var byAgent={};
   convos.forEach(function(c){ var k=c.agent||'(Unassigned)'; if(!byAgent[k]) byAgent[k]=[]; byAgent[k].push(c); });
-  var agentRows=Object.keys(byAgent).map(function(k){
+  // Chats with no agent are shown in their own block, not ranked with the agents; Share = share of agent-handled chats
+  var unasList=byAgent['(Unassigned)']||[], assignedTotal=total-unasList.length;
+  var unassignedStat=groupStats(unasList); unassignedStat.share= total?(unasList.length/total*100):0;
+  var agentRows=Object.keys(byAgent).filter(function(k){return k!=='(Unassigned)';}).map(function(k){
     var st=groupStats(byAgent[k]);
-    st.name=k; st.share= total? (st.count/total*100):0;
+    st.name=k; st.share= assignedTotal? (st.count/assignedTotal*100):0;
     return st;
   }).sort(function(a,b){return b.count-a.count;});
 
@@ -9395,7 +9398,7 @@ function computeLivechatSummary(day){
     total:total, open:open, closed:closed, empty:empty, aiOnly:aiOnly,
     custMsgTotal:custMsgTotal, agMsgTotal:agMsgTotal, aiMsgTotal:aiMsgTotal,
     medFRT:medFRT, medAHT:medAHT,
-    channelRows:channelRows, agentRows:agentRows, hourRows:hourRows,
+    channelRows:channelRows, agentRows:agentRows, unassignedStat:unassignedStat, hourRows:hourRows,
     waFailed:waFailed, slowCount:slowCount, firstAt:firstAt, lastAt:lastAt,
     unassignedTotal:unassigned.length, unassignedRows:unassignedRows, channelNames:channelNames,
     crossTab:crossTab, hourChan:hourChan, openList:openList, repeatList:repeatList, repMin:repMin
@@ -9662,6 +9665,19 @@ function renderLivechat(){
     if(av==null) av=-1; if(bv==null) bv=-1;
     return lcAgSortDir*(av-bv);
   });
+  var us=s.unassignedStat, ue=document.getElementById('lcUnasStrip');
+  if(ue){
+    if(!us.count){ ue.style.display='none'; ue.innerHTML=''; }
+    else{
+      var pill=function(lbl,v,c){ return '<span style="margin-right:16px;white-space:nowrap;"><span style="color:var(--text3);">'+lbl+'</span> <b style="color:'+c+';">'+v+'</b></span>'; };
+      var noName=us.human+us.collab;
+      ue.style.display='';
+      ue.innerHTML='<div style="font-weight:600;color:var(--text);margin-bottom:6px;">Not handled by an agent <span style="font-weight:400;color:var(--text3);">· '+us.count+' chats ('+us.share.toFixed(1)+'% of all)</span> <a href="#" onclick="lcOpenDrill(\'(Unassigned)\');return false;" style="margin-left:8px;color:#60a5fa;font-size:11px;">see the chats</a></div>'+
+        pill('AI resolved',us.ai,'#2dd4bf')+pill('Unresolved',us.unresolved,'#f87171')+pill('Empty (no messages)',us.empty,'var(--text3)')+
+        (noName?pill('Human/Collab with no agent name',noName,'#60a5fa'):'')+
+        '<div style="font-size:10px;color:var(--text3);margin-top:6px;">Unresolved = the chat ended without the AI or an agent resolving it. The table below counts agents only; Share is out of agent-handled chats.</div>';
+    }
+  }
   var ab=document.getElementById('lcAgentBody');
   ab.innerHTML='';
   sortedAgents.forEach(function(r){
@@ -9737,12 +9753,12 @@ function renderLivechat(){
   s.channelNames.forEach(function(n){ var t=0; s.unassignedRows.forEach(function(r){t+=r.perChan[n];}); uh+='<td style="'+TD+'text-align:right;color:var(--text);font-weight:700;">'+t+'</td>'; });
   uh+='<td></td><td></td></tr></tbody>';
   ut.innerHTML=uh;
-  var agentUnassigned=0; s.agentRows.forEach(function(r){ if(r.name==='(Unassigned)') agentUnassigned=r.count; });
+  var agentUnassigned=s.unassignedStat.count;
   var rsum=0; s.unassignedRows.forEach(function(r){rsum+=r.count;});
   var note=document.getElementById('lcUnassignedNote');
   var ties=(rsum===agentUnassigned);
   note.style.color=ties?'#4ade80':'#f87171';
-  note.textContent=ties?'✓ Ties to the (Unassigned) row in the agent table':'⚠ Does not tie to the (Unassigned) row in the agent table';
+  note.textContent=ties?'✓ Ties to the "Not handled by an agent" total above the agent table':'⚠ Does not tie to the "Not handled by an agent" total above the agent table';
 
   // Channel x agent cross-tab
   var cw=document.getElementById('lcCrossWrap');
@@ -10670,6 +10686,7 @@ checkSession();
   <!-- By Agent -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
     <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-users" style="margin-right:5px;"></i>By Agent <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(click column to sort)</span></div>
+    <div id="lcUnasStrip" style="display:none;background:var(--bg);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;"></div>
     <div style="overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead><tr style="border-bottom:2px solid var(--border2);">
