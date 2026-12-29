@@ -770,6 +770,7 @@ ON CONFLICT (id) DO NOTHING;</code></div>
         <div class="kpi"><div class="kpi-icon c-purple"><i class="ti ti-hourglass"></i></div><div class="kpi-label">Avg Wait Time</div><div class="kpi-val c-purple" id="kAwt">-</div><div class="kpi-sub">per answered call</div><div class="kpi-delta" id="kAwtDelta"></div></div>
         <div class="kpi"><div class="kpi-icon c-purple"><i class="ti ti-users"></i></div><div class="kpi-label">Active Agents</div><div class="kpi-val c-purple" id="kAgents">-</div><div class="kpi-sub">with inbound calls</div></div>
         <div class="kpi"><div class="kpi-icon c-amber"><i class="ti ti-calendar-stats"></i></div><div class="kpi-label">Days in Range</div><div class="kpi-val c-amber" id="kDays">-</div><div class="kpi-sub" id="kDaysSub"></div></div>
+        <div class="kpi" title="Calls that chose WhatsApp livechat in the IVR: queue 3069 (EN) and 3070 (BM). Counted once per call. Only days imported after this was added have a figure."><div class="kpi-icon c-green"><i class="ti ti-brand-whatsapp"></i></div><div class="kpi-label">To WhatsApp Livechat</div><div class="kpi-val c-green" id="kWa">-</div><div class="kpi-sub" id="kWaSub"></div></div>
       </div>
     </div>
   </div>
@@ -1528,7 +1529,7 @@ function resetFilters(){
 }
 
 function agg(dates){
-  const r={total:0,answered:0,abandoned:0,ans30:0,talk:0,calls:0,wait:0,hourly:{},agents:{}};
+  const r={total:0,answered:0,abandoned:0,ans30:0,talk:0,calls:0,wait:0,hourly:{},agents:{},waEn:0,waBm:0,waDays:0};
   var OPERATING_HOURS_CUTOFF_DATE = '2026-09-03'; // new 8AM-9PM policy takes effect from this date
   var OPERATING_HOURS_MIN = 8, OPERATING_HOURS_MAX = 20; // inclusive — 8AM through 8:59PM; closing AT 9:00PM means the 9PM-9:59PM bucket itself is already after-hours
   dates.forEach(d=>{
@@ -1555,6 +1556,7 @@ function agg(dates){
       r.total+=v.total; r.answered+=v.answered; r.abandoned+=v.abandoned; r.ans30+=v.ans30;
     }
 
+    if(v.wa){ r.waEn+=v.wa.en||0; r.waBm+=v.wa.bm||0; r.waDays++; }
     const ac=v.agents.reduce((s,a)=>s+a.inbound,0);
     r.talk+=v.avg_talk_s*ac; r.calls+=ac;
     r.wait+=(v.total_wait_s||v.avg_wait_s*v.answered||0);
@@ -2064,6 +2066,8 @@ function render(dates){
   setText('kAwt', fmtT(a.avgWait));
   setText('kAgents', Object.keys(a.agents).length);
   setText('kDays', dates.length);
+  setText('kWa', a.waDays?(a.waEn+a.waBm).toLocaleString():'-');
+  setText('kWaSub', a.waDays?('EN '+a.waEn.toLocaleString()+' · BM '+a.waBm.toLocaleString()+(a.waDays<dates.length?' · '+a.waDays+'/'+dates.length+' days':'')):'no data imported yet');
   setText('kDaysSub', dates.length>1?dates[0]+' to '+dates[dates.length-1]:'Single day');
 
   var curSlaPct = a.total>0?(a.ans30/a.total*100):0;
@@ -3418,6 +3422,15 @@ function parseWorkbook(wb){
     const talkS=parseTimeS(r[ix.talk]), ringS=parseTimeS(r[ix.ring]);
     const hour=parseHour(r[ix.time]);
     const v=ensure(ds);
+    // WhatsApp-only queues (IVR → livechat): 3069 = EN, 3070 = BM. Counted once per Call ID, whatever the row's direction/status.
+    for(var _wc=0;_wc<r.length;_wc++){
+      var _wv=r[_wc]; if(typeof _wv!=='string'||_wv.length<4) continue;
+      if(!/WhatsApp_Only|\((3069|3070)\)/i.test(_wv)) continue;
+      var _wq=(_wv.match(/\((3069|3070)\)/)||[])[1]||(/^\s*3070|BM_WhatsApp/i.test(_wv)?'3070':'3069');
+      if(!v.wa) v.wa={'3069':{},'3070':{}};
+      var _wk=cid||('row'+i); if(!(_wk in v.wa[_wq])) v.wa[_wq][_wk]=hour;
+      break;
+    }
     // Track the latest call time (seconds since midnight) seen in the report for this day
     var _lt=String(r[ix.date]||'').match(/(\d{1,2}):(\d{2}):(\d{2})/);
     var _cs=_lt?((+_lt[1])*3600+(+_lt[2])*60+(+_lt[3])):null;
@@ -3526,6 +3539,9 @@ function parseWorkbook(wb){
       })),
       dropped:v.dropped,
       drop30:v.drop30||{},
+      wa:v.wa?(function(){ var o={en:Object.keys(v.wa['3069']).length,bm:Object.keys(v.wa['3070']).length,hourly:{}};
+        ['3069','3070'].forEach(function(q){ Object.values(v.wa[q]).forEach(function(h){ if(h==null) return; var e=o.hourly[h]||(o.hourly[h]={en:0,bm:0}); if(q==='3069') e.en++; else e.bm++; }); });
+        return o; })():undefined,
       // per-call detail for the click-through on Hourly Call Volume; moved to cc_call_detail on save
       _calls:(v.callList||[]).map(function(c){ var ag=(v.agByCid||{})[c.cid]; return [c.t,c.s,c.f,c.q,ag?ag.a:'',c.w,ag?ag.k:0,c.h]; }).sort(function(a,b){return (a[0]||0)-(b[0]||0);})
     };
