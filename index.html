@@ -770,7 +770,7 @@ ON CONFLICT (id) DO NOTHING;</code></div>
         <div class="kpi"><div class="kpi-icon c-purple"><i class="ti ti-hourglass"></i></div><div class="kpi-label">Avg Wait Time</div><div class="kpi-val c-purple" id="kAwt">-</div><div class="kpi-sub">per answered call</div><div class="kpi-delta" id="kAwtDelta"></div></div>
         <div class="kpi"><div class="kpi-icon c-purple"><i class="ti ti-users"></i></div><div class="kpi-label">Active Agents</div><div class="kpi-val c-purple" id="kAgents">-</div><div class="kpi-sub">with inbound calls</div></div>
         <div class="kpi"><div class="kpi-icon c-amber"><i class="ti ti-calendar-stats"></i></div><div class="kpi-label">Days in Range</div><div class="kpi-val c-amber" id="kDays">-</div><div class="kpi-sub" id="kDaysSub"></div></div>
-        <div class="kpi" title="Calls that chose WhatsApp livechat in the IVR: queue 3069 (EN) and 3070 (BM). Counted once per call. Only days imported after this was added have a figure."><div class="kpi-icon c-green"><i class="ti ti-brand-whatsapp"></i></div><div class="kpi-label">To WhatsApp Livechat</div><div class="kpi-val c-green" id="kWa">-</div><div class="kpi-sub" id="kWaSub"></div></div>
+        <div class="kpi" title="Calls that chose WhatsApp livechat in the IVR: queue 3069 (EN) and 3070 (BM). Counted once per call. Percentage = IVR to WhatsApp ÷ (Answered + Abandoned + IVR to WhatsApp). Only days imported after this was added have a figure."><div class="kpi-icon c-green"><i class="ti ti-brand-whatsapp"></i></div><div class="kpi-label">To WhatsApp Livechat</div><div class="kpi-val c-green" id="kWa">-</div><div class="kpi-sub" id="kWaSub"></div></div>
       </div>
     </div>
   </div>
@@ -1529,7 +1529,7 @@ function resetFilters(){
 }
 
 function agg(dates){
-  const r={total:0,answered:0,abandoned:0,ans30:0,talk:0,calls:0,wait:0,hourly:{},agents:{},waEn:0,waBm:0,waDays:0};
+  const r={total:0,answered:0,abandoned:0,ans30:0,talk:0,calls:0,wait:0,hourly:{},agents:{},waEn:0,waBm:0,waDays:0,waBase:0};
   var OPERATING_HOURS_CUTOFF_DATE = '2026-09-03'; // new 8AM-9PM policy takes effect from this date
   var OPERATING_HOURS_MIN = 8, OPERATING_HOURS_MAX = 20; // inclusive — 8AM through 8:59PM; closing AT 9:00PM means the 9PM-9:59PM bucket itself is already after-hours
   dates.forEach(d=>{
@@ -1556,7 +1556,7 @@ function agg(dates){
       r.total+=v.total; r.answered+=v.answered; r.abandoned+=v.abandoned; r.ans30+=v.ans30;
     }
 
-    if(v.wa){ r.waEn+=v.wa.en||0; r.waBm+=v.wa.bm||0; r.waDays++; }
+    if(v.wa){ r.waEn+=v.wa.en||0; r.waBm+=v.wa.bm||0; r.waDays++; r.waBase+=(enforceHours?dayTotal:(v.total||0)); }
     const ac=v.agents.reduce((s,a)=>s+a.inbound,0);
     r.talk+=v.avg_talk_s*ac; r.calls+=ac;
     r.wait+=(v.total_wait_s||v.avg_wait_s*v.answered||0);
@@ -2067,7 +2067,12 @@ function render(dates){
   setText('kAgents', Object.keys(a.agents).length);
   setText('kDays', dates.length);
   setText('kWa', a.waDays?(a.waEn+a.waBm).toLocaleString():'-');
-  setText('kWaSub', a.waDays?('EN '+a.waEn.toLocaleString()+' · BM '+a.waBm.toLocaleString()+(a.waDays<dates.length?' · '+a.waDays+'/'+dates.length+' days':'')):'no data imported yet');
+  (function(){ var el=document.getElementById('kWaSub'); if(!el) return;
+    if(!a.waDays){ el.textContent='no data imported yet'; return; }
+    var wa=a.waEn+a.waBm, all=a.waBase+wa, pct=all>0?(wa/all*100).toFixed(2):'0.00';
+    el.innerHTML='<b>'+pct+'%</b> of all contacts<br>EN '+a.waEn.toLocaleString()+' · BM '+a.waBm.toLocaleString()+(a.waDays<dates.length?'<br>'+a.waDays+'/'+dates.length+' days with data':'');
+    el.title='% = IVR to WhatsApp ('+wa.toLocaleString()+') ÷ (Answered + Abandoned calls '+a.waBase.toLocaleString()+' + IVR to WhatsApp '+wa.toLocaleString()+'), for the days that have WhatsApp data';
+  })();
   setText('kDaysSub', dates.length>1?dates[0]+' to '+dates[dates.length-1]:'Single day');
 
   var curSlaPct = a.total>0?(a.ans30/a.total*100):0;
