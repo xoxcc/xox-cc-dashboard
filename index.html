@@ -2069,9 +2069,9 @@ function render(dates){
   setText('kWa', a.waDays?(a.waEn+a.waBm).toLocaleString():'-');
   (function(){ var el=document.getElementById('kWaSub'); if(!el) return;
     if(!a.waDays){ el.textContent='no data imported yet'; return; }
-    var wa=a.waEn+a.waBm, all=a.waBase+wa, pct=all>0?(wa/all*100).toFixed(2):'0.00';
+    var wa=a.waEn+a.waBm, all=a.total+wa, pct=all>0?(wa/all*100).toFixed(2):'0.00', pctData=(a.waBase+wa)>0?(wa/(a.waBase+wa)*100).toFixed(2):'0.00';
     el.innerHTML='<b>'+pct+'%</b> of all contacts<br>EN '+a.waEn.toLocaleString()+' · BM '+a.waBm.toLocaleString()+(a.waDays<dates.length?'<br>'+a.waDays+'/'+dates.length+' days with data':'');
-    el.title='% = IVR to WhatsApp ('+wa.toLocaleString()+') ÷ (Answered + Abandoned calls '+a.waBase.toLocaleString()+' + IVR to WhatsApp '+wa.toLocaleString()+'), for the days that have WhatsApp data';
+    el.title='% = IVR to WhatsApp ('+wa.toLocaleString()+') ÷ (Answered + Abandoned calls in the whole range '+a.total.toLocaleString()+' + IVR to WhatsApp '+wa.toLocaleString()+')'+(a.waDays<dates.length?'\nOnly counting the '+a.waDays+' days that have WhatsApp data: '+pctData+'%':'');
   })();
   setText('kDaysSub', dates.length>1?dates[0]+' to '+dates[dates.length-1]:'Single day');
 
