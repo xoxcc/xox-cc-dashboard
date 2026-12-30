@@ -1,107 +1,143 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Expedite Queue</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css"/>
+<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("xox_theme")||"dark")}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
+/* Same palette, fonts, buttons, tabs, cards and inputs as the CC Dashboard */
 :root{
-  --bg:#f0f4f8; --surface:#fff; --sunk:#e8edf3; --line:#d1dae5; --line2:#b8c4d4;
-  --text:#0a1628; --muted:#4a6280; --accent:#0047cc; --on-accent:#fff;
-  --red:#b81414; --red-bg:#fde8e8; --amber:#8a4a00; --amber-bg:#fdf0d8; --green:#006b3c; --green-bg:#dcf3e6; --blue-bg:#e0eafc;
+  --bg:#0d1117; --bg2:#161c2a; --bg3:#1a2133; --bg4:#1e2d40; --bg5:#243349;
+  --border:#1e2d40; --border2:#2d3748;
+  --text:#f0f4f8; --text2:#b8c9de; --text3:#7a90a8; --text4:#4a6280;
+  --shadow:rgba(0,0,0,.4); --input-bg:#0d1117;
+  --blue:#3b82f6; --blue-fg:#60a5fa;
+  --red:#ff8a8a; --red-bg:rgba(232,48,44,.16); --red-bd:#e8302c;
+  --amber:#f5c16c; --amber-bg:rgba(255,152,0,.16);
+  --green:#6fdca0; --green-bg:rgba(0,186,52,.16);
+  --blue-bg:rgba(59,130,246,.16);
+  color-scheme:dark;
+}
+[data-theme="light"]{
+  --bg:#f0f4f8; --bg2:#ffffff; --bg3:#f5f7fa; --bg4:#e8edf3; --bg5:#dce3ec;
+  --border:#d1dae5; --border2:#b8c4d4;
+  --text:#0a1628; --text2:#1e3a5f; --text3:#4a6280; --text4:#8aa0b8;
+  --shadow:rgba(10,22,40,.12); --input-bg:#ffffff;
+  --blue:#0047cc; --blue-fg:#0047cc;
+  --red:#cc1a1a; --red-bg:#fde8e8; --red-bd:#e8302c;
+  --amber:#a85a00; --amber-bg:#fdf0d8;
+  --green:#006b3c; --green-bg:#dcf3e6;
+  --blue-bg:#e0eafc;
   color-scheme:light;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0d1117; --surface:#161c2a; --sunk:#1e2d40; --line:#26364a; --line2:#40536b;
-  --text:#f0f4f8; --muted:#9db0c6; --accent:#7fb0ff; --on-accent:#0a1628;
-  --red:#ff9b9b; --red-bg:#40191d; --amber:#f5c16c; --amber-bg:#3a2a10; --green:#6fdca0; --green-bg:#143424; --blue-bg:#182c4c;
-  color-scheme:dark;
-}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif}
+body{margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding:20px 24px;font-size:13px;line-height:1.5;transition:background .25s,color .25s}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line2);background:var(--surface);border-radius:8px;padding:8px 14px;min-height:40px}
-button:hover{border-color:var(--accent)}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-button.link{border:0;background:none;color:var(--accent);padding:4px 6px;min-height:32px}
+/* buttons = dashboard .btn / .btn-blue */
+button{cursor:pointer;padding:7px 14px;border-radius:7px;font-size:12px;font-weight:600;border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:5px;background:var(--bg4);color:var(--text2);transition:all .15s;min-height:34px}
+button:hover{background:var(--bg5);color:var(--text);border-color:var(--border2)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary:hover{filter:brightness(1.1);background:var(--blue);color:#fff}
+button.link{background:none;border:0;color:var(--blue-fg);padding:4px 6px;min-height:28px}
+button.link:hover{background:none;text-decoration:underline}
 button:disabled{opacity:.55;cursor:default}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
-header h1{font-size:18px;margin:0 auto 0 0}
-.who{color:var(--muted);font-size:14px}
-main{max-width:1180px;margin:0 auto;padding:20px}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
-.tabs{display:flex;flex-wrap:wrap;gap:6px}
-.tabs button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* topbar = dashboard .topbar */
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px}
+.topbar h1{font-size:18px;font-weight:700;color:var(--text);margin:0}
+.topbar h1 i{color:#3b82f6;margin-right:6px;font-size:18px;vertical-align:-2px}
+.topbar p{font-size:12px;color:var(--text3);margin:2px 0 0}
+.topbar-right{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{font-size:11px;padding:4px 10px;border-radius:20px;background:var(--bg4);color:var(--text2);border:1px solid var(--border2)}
+main{max-width:1180px;margin:0 auto}
+/* filter bar + tabs = dashboard .filterbar / .tab-bar */
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 16px;margin-bottom:14px;box-shadow:0 1px 3px var(--shadow)}
+.tabs{display:flex;flex-wrap:wrap;gap:2px}
+.tabs button{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;color:var(--text3);font-size:13px;font-weight:500;padding:8px 16px}
+.tabs button:hover{background:none;color:var(--text2)}
+.tabs button[aria-pressed=true]{color:var(--blue-fg);border-bottom-color:var(--blue);font-weight:600;background:none}
 .bar input[type=search]{flex:1 1 200px;max-width:320px;margin-left:auto}
-input,select,textarea{width:100%;background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;min-height:40px}
-input[readonly]{background:var(--sunk);color:var(--muted)}
-label{display:block;font-size:14px;font-weight:600}
-label>input,label>select,label>textarea{margin-top:4px;font-weight:400}
-label small{font-weight:400;color:var(--muted)}
+/* inputs = dashboard inputs */
+input,select,textarea{width:100%;background:var(--input-bg);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px;outline:none;transition:border-color .15s;font-family:inherit;min-height:34px}
+input:focus,select:focus,textarea:focus{border-color:#3b82f6}
+input::placeholder,textarea::placeholder{color:var(--text3)}
+input[readonly]{background:var(--bg4);color:var(--text3)}
+label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);font-weight:600}
+label>input,label>select,label>textarea{margin-top:4px;font-weight:400;text-transform:none;letter-spacing:0}
+label small{font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)}
+/* case cards = dashboard .card */
 .list{display:grid;gap:10px}
-.case{display:grid;grid-template-columns:minmax(210px,1.1fr) minmax(200px,2fr) minmax(170px,1fr) auto;gap:8px 20px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.case.late{border-color:var(--red)}
-.cid{font-weight:700;font-size:16px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.sub{color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
-.reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.case{display:grid;grid-template-columns:minmax(210px,1.1fr) minmax(200px,2fr) minmax(170px,1fr) auto;gap:8px 20px;align-items:center;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px var(--shadow)}
+.case.late{border-color:var(--red-bd);border-left:4px solid var(--red-bd)}
+.cid{font-weight:700;font-size:15px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sub{color:var(--text3);font-size:12px;overflow-wrap:anywhere}
+.reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:var(--text2)}
 .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--sunk);color:var(--muted)}
+.tag{display:inline-block;border-radius:20px;padding:1px 9px;font-size:11px;font-weight:600;background:var(--bg4);color:var(--text3)}
 .tag.Urgent{background:var(--red-bg);color:var(--red)} .tag.High{background:var(--amber-bg);color:var(--amber)}
-.tag.New{background:var(--blue-bg);color:var(--accent)} .tag.Inprogress{background:var(--amber-bg);color:var(--amber)} .tag.Done{background:var(--green-bg);color:var(--green)}
+.tag.New{background:var(--blue-bg);color:var(--blue-fg)} .tag.Inprogress{background:var(--amber-bg);color:var(--amber)} .tag.Done{background:var(--green-bg);color:var(--green)}
 .lateText{color:var(--red);font-weight:600}
-.empty{padding:44px 20px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line2);border-radius:10px}
+.empty{padding:44px 20px;text-align:center;color:var(--text3);background:var(--bg2);border:1px dashed var(--border2);border-radius:12px}
 .empty p{margin:0 0 12px}
 .note{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);margin-bottom:14px}
-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:20px}
-dialog::backdrop{background:rgba(5,12,24,.55)}
-dialog h2{margin:0 0 14px;font-size:19px;overflow-wrap:anywhere}
+/* dialogs = dashboard modals */
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--border);border-radius:12px;background:var(--bg2);color:var(--text);padding:20px;box-shadow:0 8px 32px var(--shadow)}
+dialog::backdrop{background:rgba(5,12,24,.6)}
+dialog h2{margin:0 0 14px;font-size:16px;font-weight:700;overflow-wrap:anywhere}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .full{grid-column:1/-1}
 .foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
 .foot .left{margin-right:auto}
-.err{color:var(--red);min-height:1.5em;margin:10px 0 0;font-size:14px}
+.err{color:var(--red);min-height:1.5em;margin:10px 0 0;font-size:12px}
 dl{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;margin:0 0 14px}
-dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+dt{color:var(--text3)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .log{list-style:none;padding:0;margin:6px 0 0}
-.log li{padding:7px 0;border-top:1px solid var(--line);font-size:14px}
-h3{font-size:15px;margin:14px 0 4px}
-.member{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.log li{padding:7px 0;border-top:1px solid var(--border);font-size:12px}
+h3{font-size:13px;margin:14px 0 4px}
+.member{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
 .off{opacity:.6}
-#login{max-width:380px;margin:12vh auto;padding:0 20px}
-#login form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;display:grid;gap:14px}
-#login h1{margin:0;font-size:21px} #login p{margin:0}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:calc(100vw - 32px);z-index:5}
+#login{max-width:380px;margin:12vh auto;padding:0}
+#login form{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:24px;display:grid;gap:14px;box-shadow:0 1px 3px var(--shadow)}
+#login h1{margin:0;font-size:18px} #login h1 i{color:#3b82f6;margin-right:6px} #login p{margin:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:calc(100vw - 32px);z-index:5;font-size:13px}
 @media (max-width:860px){.case{grid-template-columns:1fr 1fr}.case .mid,.case .acts{grid-column:1/-1}.acts{justify-content:flex-start}}
-@media (max-width:540px){main{padding:14px}.grid,.case{grid-template-columns:1fr}.bar input[type=search]{max-width:none;margin:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}header{padding:10px 14px}}
+@media (max-width:540px){body{padding:14px}.grid,.case{grid-template-columns:1fr}.bar input[type=search]{max-width:none;margin:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}}
 </style>
 </head>
 <body>
 <div id="login" hidden>
   <form id="loginForm">
-    <h1>Expedite Queue</h1>
+    <h1><i class="ti ti-bolt"></i>XOX CC - Expedite Queue</h1>
     <p class="sub">Use the same email and password as CC Dashboard.</p>
     <label>Email<input id="lEmail" type="email" autocomplete="username" required></label>
     <label>Password<input id="lPass" type="password" autocomplete="current-password" required></label>
-    <button class="primary">Sign in</button>
+    <button class="primary"><i class="ti ti-login"></i> Sign in</button>
     <p class="err" id="lErr" role="alert"></p>
   </form>
 </div>
 
 <div id="app" hidden>
-  <header>
-    <h1>Expedite Queue</h1>
-    <span class="who" id="who"></span>
-    <button id="teamBtn" hidden>CS team</button>
-    <button id="outBtn">Sign out</button>
-  </header>
+  <div class="topbar">
+    <div>
+      <h1><i class="ti ti-bolt"></i>XOX CC - Expedite Queue</h1>
+      <p>Case IDs to expedite, picked up by the CS team</p>
+    </div>
+    <div class="topbar-right">
+      <span class="pill" id="who"></span>
+      <button id="teamBtn" hidden><i class="ti ti-users"></i> CS team</button>
+      <button id="themeBtn" title="Toggle dark/light mode"><i class="ti ti-sun" id="themeIcon"></i></button>
+      <button id="outBtn"><i class="ti ti-logout"></i> Sign out</button>
+    </div>
+  </div>
   <main>
     <div class="note" id="notice" hidden></div>
     <div class="bar">
-      <button class="primary" id="newBtn">Expedite a case</button>
+      <button class="primary" id="newBtn"><i class="ti ti-plus"></i> Expedite a case</button>
       <div class="tabs" id="tabs" role="group" aria-label="Filter cases"></div>
       <input type="search" id="q" placeholder="Search case ID, number or name" aria-label="Search">
     </div>
@@ -167,6 +203,17 @@ const canWork = () => isLead() || me.role === 'cs';
 const errText = e => /fetch|network/i.test(e.message || '') ? 'No connection. Check your internet and try again.' : (e.message || 'Something went wrong. Try again.');
 let toastT; const toast = m => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3500); };
 const must = async p => { const { data, error } = await p; if (error) throw error; return data; };
+
+
+/* ---------- theme (same setting as CC Dashboard) ---------- */
+const syncTheme = () => { $('themeIcon').className = 'ti ' + (document.documentElement.getAttribute('data-theme') === 'light' ? 'ti-moon' : 'ti-sun'); };
+$('themeBtn').onclick = () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('xox_theme', next); } catch (e) {}
+  syncTheme();
+};
+syncTheme();
 
 /* ---------- login ---------- */
 $('loginForm').onsubmit = async e => {
