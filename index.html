@@ -9625,6 +9625,128 @@ function sortLCAgentTable(col){
   renderLivechat();
 }
 
+/* ══ LIVECHAT AGENT SCORECARD ═══════════════════════════════════════════
+   Full-time livechat agents: every chat on a scheduled working day.
+   Split agents (inbound + livechat): only chats inside their livechat time —
+   LC shifts (LCM/LCMD/LCE, whole shift) and/or Livechat tasks, switchable. */
+var LC_ROSTER=[
+  {grp:'full', short:'Noor Shah',          match:'Mohamad Noor Shah Bin Nordin'},
+  {grp:'full', short:'Nurazwa',            match:'Nurazwa Binti Nor Hazam'},
+  {grp:'split',short:'Siti Nursafwanah',   match:'Siti Nursafwanah Binti Daim'},
+  {grp:'split',short:'Nurzamalisa',        match:'Nurzamalisa Binti Mohammed Zamri'},
+  {grp:'split',short:'Nurfatini',          match:'Nurfatini Idayu Binti Suti'},
+  {grp:'split',short:'Sabrina',            match:'Sharifah Nur Sabrina Binti Syed Mohd Rizal Barakbah'},
+  {grp:'split',short:'Ilham',              match:'Muammar Ilham Bin Hairol Bakti'}
+];
+var LC_SHIFT_WIN={LCM:[480,1020],LCMD:[600,1140],LCE:[780,1320]};   // minutes from midnight
+var LC_NOT_WORKING=['OD','RD','AL','RL','MC','MCR','MCP','EL','ELP','ELR','UL','CL','PH','O','HOSP','TO'];
+var lcScMode='both', lcScCache={key:'',staff:null,sched:null,tasks:null}, lcScSeq=0;
+function lcScSetMode(m){ lcScMode=m; lcScryRender(); }
+function lcScMins(c){ var t=Date.parse(c.createdAt); if(isNaN(t)) return null; return (Math.floor(t/60000)+480)%1440; }
+function lcScMerge(w){ w=w.slice().sort(function(a,b){return a[0]-b[0];}); var o=[]; w.forEach(function(x){ var l=o[o.length-1]; if(l&&x[0]<=l[1]) l[1]=Math.max(l[1],x[1]); else o.push([x[0],x[1]]); }); return o; }
+function lcScIn(w,m){ for(var i=0;i<w.length;i++) if(m>=w[i][0]&&m<w[i][1]) return true; return false; }
+function lcScHM(s){ var p=String(s||'').split(':'); return (+p[0]||0)*60+(+p[1]||0); }
+function lcScDays(day){
+  var pd=lcPresetDays(); if(pd) return pd;
+  if(day===LC_ALL) return Object.keys(livechatData).sort();
+  return day&&livechatData[day]?[day]:[];
+}
+async function lcScLoad(days){
+  var key=days[0]+'|'+days[days.length-1]+'|'+days.length;
+  if(lcScCache.key===key&&lcScCache.sched) return lcScCache;
+  var H={'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN};
+  var sr=await fetch(SUPABASE_URL+'/rest/v1/staff?select=id,name,team,staff_role',{headers:H});
+  if(!sr.ok) throw new Error('staff HTTP '+sr.status);
+  var staff=await sr.json();
+  if(Array.isArray(staff)&&staff.length>=10){ _slaStaff=staff.map(function(x){return [x.name||'',x.team||'',x.staff_role||''];}); _slaTLCache={}; }
+  var byName={}; staff.forEach(function(s){ byName[s.name]=s.id; });
+  var ids=[]; LC_ROSTER.forEach(function(r){ var st=_slaMatchStaff(r.match); r.name=st?st[0]:null; r.id=r.name?byName[r.name]:null; if(r.id) ids.push(r.id); });
+  var mks={}; days.forEach(function(d){ var p=d.split('-'); mks[+p[0]+'-'+(+p[1])]=1; });
+  var q=SUPABASE_URL+'/rest/v1/schedule?select=staff_id,month_key,day,shift&staff_id=in.('+ids.join(',')+')&month_key=in.('+Object.keys(mks).join(',')+')';
+  var sc=await fetch(q,{headers:H}); if(!sc.ok) throw new Error('schedule HTTP '+sc.status);
+  var tk=await fetch(SUPABASE_URL+'/rest/v1/tasks?select=staff_id,date,task_type,start_time,duration_mins&task_type=eq.Livechat&date=gte.'+days[0]+'&date=lte.'+days[days.length-1]+'&staff_id=in.('+ids.join(',')+')',{headers:H});
+  if(!tk.ok) throw new Error('tasks HTTP '+tk.status);
+  lcScCache={key:key,staff:byName,sched:await sc.json(),tasks:await tk.json()};
+  return lcScCache;
+}
+function lcScryRender(){ var sel=document.getElementById('lcDaySel'); lcScorecardRender(sel?sel.value:''); }
+async function lcScorecardRender(day){
+  var box=document.getElementById('lcScorecard'); if(!box) return;
+  var my=++lcScSeq, days=lcScDays(day);
+  if(!days.length){ box.innerHTML='<div style="color:var(--text3);font-size:12px;">No Livechat data in this period.</div>'; return; }
+  var ld; try{ ld=await lcScLoad(days); }catch(e){ box.innerHTML='<div style="color:#f87171;font-size:12px;">Could not load schedule/tasks: '+lcEsc(e.message)+'</div>'; return; }
+  if(my!==lcScSeq) return;
+  var frtT=(parseFloat((document.getElementById('lcFrtTarget')||{}).value)||5)*60;
+  var daySet={}; days.forEach(function(d){ daySet[d]=1; });
+  // schedule + tasks per staff/day
+  var shiftBy={}, taskBy={};
+  ld.sched.forEach(function(r){ var d=r.month_key.split('-'); var k=r.staff_id+'|'+d[0]+'-'+String(d[1]).padStart(2,'0')+'-'+String(r.day).padStart(2,'0'); shiftBy[k]=r.shift; });
+  ld.tasks.forEach(function(t){ var k=t.staff_id+'|'+t.date; (taskBy[k]=taskBy[k]||[]).push([lcScHM(t.start_time),lcScHM(t.start_time)+(t.duration_mins||0)]); });
+  var rows=LC_ROSTER.map(function(r){
+    var o={r:r,days:0,hrs:0,handled:0,unres:0,inWin:0,outWin:0,frt:[],msgs:[],withinT:0,frtN:0,noSched:false};
+    var dset={};
+    days.forEach(function(d){
+      var code=r.id?shiftBy[r.id+'|'+d]:null, base=code?String(code).replace(/-H[12]AL$/,''):'';
+      var win=[], sh=!!LC_SHIFT_WIN[base], tws=r.id?(taskBy[r.id+'|'+d]||[]):[];
+      if(r.grp==='full'){ if(code&&LC_NOT_WORKING.indexOf(base)<0){ var sw=SHIFT_WIN_ANY(base); if(sw) win=[sw]; dset[d]=1; } }
+      else{
+        if(sh&&(lcScMode!=='task')) win=win.concat([LC_SHIFT_WIN[base]]);
+        if(lcScMode!=='shift') win=win.concat(tws);
+        win=lcScMerge(win); if(win.length) dset[d]=1;
+      }
+      var wm=lcScMerge(win); wm.forEach(function(x){ o.hrs+=(x[1]-x[0])/60; });
+      (livechatData[d]||[]).forEach(function(c){
+        if(!c.agent) return; var st=_slaMatchStaff(c.agent); if(!st||st[0]!==r.name) return;
+        if(c.totalMessages===0||c.resolutionType==='ai') return;
+        var m=lcScMins(c), inw = r.grp==='full' ? (dset[d]===1) : (m!=null&&lcScIn(wm,m));
+        if(!inw){ o.outWin++; return; }
+        o.inWin++;
+        if(c.resolutionType==='unresolved'){ o.unres++; return; }
+        o.handled++;
+        if(c.frtS!=null){ o.frt.push(c.frtS); o.frtN++; if(c.frtS<=frtT) o.withinT++; }
+        if(c.agentMessages!=null) o.msgs.push(c.agentMessages);
+      });
+    });
+    o.days=Object.keys(dset).length; return o;
+  });
+  function SHIFT_WIN_ANY(b){ var h={M:[480,1020],E:[660,1200],MD:[600,1140],MO:[480,1020],A:[660,1200]}; return LC_SHIFT_WIN[b]||h[b]||[480,1200]; }
+  var th='padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--text3);text-align:right;';
+  var td='padding:7px 10px;text-align:right;color:var(--text);';
+  function block(grp,title,note){
+    var list=rows.filter(function(o){return o.r.grp===grp;});
+    var perLbl=grp==='full'?'Chats / shift day':'Chats / LC hour';
+    var h='<div style="margin:14px 0 6px;font-size:12px;font-weight:700;color:var(--text);">'+title+' <span style="font-weight:400;color:var(--text3);">· '+note+'</span></div>'+
+      '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid var(--border2);">'+
+      '<th style="'+th+'text-align:left;">Agent</th><th style="'+th+'">'+(grp==='full'?'Shift days':'LC days')+'</th><th style="'+th+'">LC hours</th><th style="'+th+'">Handled</th><th style="'+th+'">'+perLbl+'</th><th style="'+th+'">Median FRT</th><th style="'+th+'">FRT ≤ '+(frtT/60)+'m</th><th style="'+th+'">Resolved %</th><th style="'+th+'">Agent msgs / chat</th><th style="'+th+'">Unresolved</th>'+(grp==='split'?'<th style="'+th+'" title="Chats handled by this agent outside the chosen livechat time (no LC shift / Livechat task covering it)">Outside LC time</th>':'')+'</tr></thead><tbody>';
+    list.forEach(function(o){
+      var per=grp==='full'?(o.days?o.handled/o.days:null):(o.hrs?o.handled/o.hrs:null);
+      var mf=lcMedian(o.frt), pct=o.frtN?(o.withinT/o.frtN*100):null, res=(o.handled+o.unres)?(o.handled/(o.handled+o.unres)*100):null, mm=lcMedian(o.msgs);
+      h+='<tr style="border-bottom:1px solid var(--border);"><td style="padding:7px 10px;font-weight:600;color:var(--text);">'+lcEsc(o.r.short)+(o.r.id?'':' <span style="color:#f87171;font-weight:400;">(not matched to staff)</span>')+'</td>'+
+        '<td style="'+td+'">'+o.days+'</td><td style="'+td+'">'+o.hrs.toFixed(1)+'</td><td style="'+td+'font-weight:700;">'+o.handled+'</td>'+
+        '<td style="'+td+'">'+(per==null?'—':per.toFixed(1))+'</td>'+
+        '<td style="'+td+'color:'+lcTone(mf,'frt')+';">'+fmtLCDuration(mf)+'</td>'+
+        '<td style="'+td+'">'+(pct==null?'—':pct.toFixed(0)+'%')+'</td>'+
+        '<td style="'+td+'">'+(res==null?'—':res.toFixed(0)+'%')+'</td>'+
+        '<td style="'+td+'">'+(mm==null?'—':mm)+'</td>'+
+        '<td style="'+td+'color:#f87171;">'+o.unres+'</td>'+(grp==='split'?'<td style="'+td+'color:var(--text3);">'+o.outWin+'</td>':'')+'</tr>';
+    });
+    return h+'</tbody></table></div>';
+  }
+  var modeBtn=function(m,l){ return '<button onclick="lcScSetMode(\''+m+'\')" style="padding:4px 10px;font-size:11px;border-radius:12px;cursor:pointer;border:1px solid var(--border2);margin-right:6px;background:'+(lcScMode===m?'#3b82f6':'transparent')+';color:'+(lcScMode===m?'#fff':'var(--text2)')+';">'+l+'</button>'; };
+  box.innerHTML='<div style="font-size:11px;color:var(--text3);margin-bottom:6px;">Split agents are counted only inside their livechat time: '+modeBtn('both','LC shift + Livechat task')+modeBtn('shift','LC shift only')+modeBtn('task','Livechat task only')+
+    '<button onclick="lcScCsv()" style="padding:4px 10px;font-size:11px;border-radius:12px;cursor:pointer;border:1px solid var(--border2);background:transparent;color:#60a5fa;margin-left:10px;">Export CSV</button></div>'+
+    block('full','Full-time livechat','every chat on a scheduled working day')+
+    block('split','Inbound + livechat (split)','only chats inside LC shift / Livechat task time')+
+    '<div style="font-size:10px;color:var(--text3);margin-top:8px;">Handled = human or collab chats with messages (AI-only, empty and unassigned chats are left out). Resolved % = handled ÷ (handled + unresolved). FRT/AHT use medians. Times use Malaysia time. LC shifts: LCM 8–5, LCMD 10–7, LCE 1–10.</div>';
+  window._lcScRows=rows;
+}
+function lcScCsv(){
+  var rows=window._lcScRows||[]; var out=[['Group','Agent','Days','LC hours','Handled','Unresolved','Median FRT (s)','Outside LC time']];
+  rows.forEach(function(o){ out.push([o.r.grp,o.r.short,o.days,o.hrs.toFixed(1),o.handled,o.unres,lcMedian(o.frt)==null?'':Math.round(lcMedian(o.frt)),o.outWin]); });
+  var blob=new Blob([out.map(function(r){return r.join(',');}).join('\n')],{type:'text/csv'});
+  var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='livechat_scorecard.csv'; a.click();
+}
+
 function renderLivechat(){
   var sel=document.getElementById('lcDaySel');
   var day=sel?sel.value:'';
@@ -9747,6 +9869,7 @@ function renderLivechat(){
   });
   if(!sortedAgents.length) ab.innerHTML='<tr><td colspan="11" style="padding:18px;text-align:center;color:var(--text3);">No conversations match the current filters.</td></tr>';
 
+  try{ lcScorecardRender(day); }catch(e){ console.warn("scorecard",e); }
   // Volume by Hour — full breakdown per hour
   var hb=document.getElementById('lcHourBody');
   hb.innerHTML='';
@@ -10733,6 +10856,11 @@ checkSession();
     <div style="font-size:10px;color:var(--text3);margin-top:8px;">Empty = chats with 0 messages. The export labels these "human", but they are counted under Empty only, not Human.</div>
   </div>
 
+  <!-- Agent Scorecard -->
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
+    <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-trophy" style="margin-right:5px;"></i>Livechat Agent Scorecard</div>
+    <div id="lcScorecard" style="margin-top:8px;"></div>
+  </div>
   <!-- By Agent -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
     <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px;"><i class="ti ti-users" style="margin-right:5px;"></i>By Agent <span style="font-size:10px;color:var(--text3);font-weight:400;margin-left:8px;">(click column to sort)</span> <button id="lcAgToggle" onclick="lcToggleUn()" style="margin-left:10px;font-size:11px;text-transform:none;letter-spacing:0;padding:3px 10px;border-radius:12px;cursor:pointer;border:1px solid var(--border2);background:transparent;color:#60a5fa;"></button></div>
