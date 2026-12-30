@@ -101,6 +101,11 @@ dt{color:var(--text3)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 h3{font-size:13px;margin:14px 0 4px}
 .member{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
 .off{opacity:.6}
+.chk{display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text2);font-weight:400;margin:8px 0}
+.chk input{width:auto;min-height:0;margin:0}
+.tag.Chased{background:var(--amber-bg);color:var(--amber)}
+.cbox{border:1px solid var(--border);border-radius:10px;padding:12px;margin:0 0 14px;background:var(--bg3)}
+.cbox h3{margin:0 0 6px}
 #login{max-width:380px;margin:12vh auto;padding:0}
 #login form{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:24px;display:grid;gap:14px;box-shadow:0 1px 3px var(--shadow)}
 #login h1{margin:0;font-size:18px} #login h1 i{color:#3b82f6;margin-right:6px} #login p{margin:0}
@@ -198,7 +203,7 @@ const dueAt = c => Math.min(new Date(c.due_date + 'T23:59:59+08:00').getTime(), 
 const isOpen = c => OPEN.includes(c.status);
 const isLate = c => isOpen(c) && dueAt(c) < Date.now();
 const memberName = id => (team.find(t => t.id === id) || {}).name;
-const isLead = () => ['admin', 'lead'].includes(me.role);
+const isLead = () => ['admin', 'lead', 'supervisor'].includes(me.role);   // supervisors have the same case powers as leads
 const canWork = () => isLead() || me.role === 'cs';
 const errText = e => /fetch|network/i.test(e.message || '') ? 'No connection. Check your internet and try again.' : (e.message || 'Something went wrong. Try again.');
 let toastT; const toast = m => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3500); };
@@ -239,7 +244,7 @@ async function enter() {
   if (!info.role) return leave('Your login has no access to this queue. Ask Zed to add you to the CS team list.');
   me = info;
   $('login').hidden = true; $('app').hidden = false;
-  $('who').textContent = me.name + ({ admin: ' (Admin)', lead: ' (Lead)', cs: ' (CS team)' }[me.role] || '');
+  $('who').textContent = me.name + ({ admin: ' (Admin)', lead: ' (Lead)', supervisor: ' (Supervisor)', cs: ' (CS team)' }[me.role] || '');
   $('teamBtn').hidden = me.role !== 'admin';
   tab = me.role === 'staff' ? 'mine' : 'New';
   await load();
@@ -300,8 +305,8 @@ const holder = c => c.picked_name ? (isOpen(c) ? 'With ' : 'Handled by ') + c.pi
 
 function row(c) {
   return el('div', { class: 'case' + (isLate(c) ? ' late' : '') },
-    el('div', {}, el('div', { class: 'cid' }, c.case_id), tag(c.priority), ' ', tag(c.status)),
-    el('div', { class: 'mid' }, el('div', { class: 'reason' }, c.reason), el('div', { class: 'sub' }, 'From ' + c.submitted_name + ', ' + fmtDT(c.created_at))),
+    el('div', {}, el('div', { class: 'cid' }, c.case_id), tag(c.priority), ' ', tag(c.status), c.chase_count > 0 && ' ', c.chase_count > 0 && el('span', { class: 'tag Chased', title: 'Customer called back and still has no update. Last: ' + fmtDT(c.last_chase_at) }, 'Chased ×' + c.chase_count)),
+    el('div', { class: 'mid' }, el('div', { class: 'reason' }, c.reason), el('div', { class: 'sub' }, 'From ' + c.submitted_name + ', ' + fmtDT(c.created_at) + (c.comment_count ? ' · 💬 ' + c.comment_count : ''))),
     el('div', {}, isOpen(c) ? dueText(c) : el('div', {}, 'Closed ' + fmtDT(c.closed_at)), el('div', { class: 'sub' }, holder(c))),
     el('div', { class: 'acts' },
       el('button', { onclick: () => view(c.id) }, 'Details'),
@@ -349,18 +354,42 @@ async function view(id, mode) {
         sel.onchange = () => act(sel, c, 'assign', { assign: +sel.value || null }, err);
         form = el('label', {}, 'Assign to', sel);
         foot.append(btn('Pick up', 'pickup', 'primary'));
-      } else if (c.status === 'In progress' && holds) foot.append(btn('Put back in queue', 'release'), el('button', { class: 'primary', onclick: () => view(id, 'done') }, 'Mark done'));
+      } else if (c.status === 'In progress' && holds) {
+        if (isLead()) {
+          const hs = assignSelect(el('select'), null); hs.options[0].text = 'Choose a person…'; hs.value = '';
+          hs.onchange = () => { if (+hs.value) act(hs, c, 'assign', { assign: +hs.value }, err); };
+          form = el('label', {}, 'Hand this case over to', hs);
+        }
+        foot.append(btn('Put back in queue', 'release'), el('button', { class: 'primary', onclick: () => view(id, 'done') }, 'Mark done'));
+      }
       else if (!isOpen(c)) foot.append(btn('Reopen', 'reopen'));
     }
   }
   $('viewBody').replaceChildren(el('h2', { id: 'viewT' }, c.case_id),
-    el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), form || '', err, foot, el('h3', {}, 'History'), logBox);
+    el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), mode ? '' : commentBox(c), form || '', err, foot, el('h3', {}, 'History'), logBox);
   if (!$('viewDlg').open) $('viewDlg').showModal();
   if (mode) note.focus();
   try {
     const log = await must(sb.from('expedite_log').select('*').eq('expedite_id', id).order('at', { ascending: false }));
     if (viewing === id) logBox.replaceChildren(...log.map(l => el('li', {}, l.action + ' by ' + l.by_name + ', ' + fmtDT(l.at), l.note ? el('div', { class: 'sub' }, l.note) : null)));
   } catch (e) { logBox.replaceChildren(el('li', {}, 'History could not load.')); }
+}
+function commentBox(c) {
+  const txt = el('textarea', { rows: 2, maxLength: 2000, placeholder: 'e.g. Customer called back on ' + fmtD(klDate()) + ', still no update.' });
+  const chase = el('input', { type: 'checkbox' });
+  const err = el('p', { class: 'err', role: 'alert' });
+  const go = el('button', { class: 'primary', onclick: async () => {
+    if (!txt.value.trim()) { err.textContent = 'Write the comment first.'; txt.focus(); return; }
+    go.disabled = true; err.textContent = '';
+    try {
+      await must(sb.rpc('exp_comment', { p_id: c.id, p_note: txt.value.trim(), p_chase: chase.checked }));
+      toast(chase.checked ? 'Marked as chased. The CS team can see it.' : 'Comment added.');
+      await load(); await view(c.id);
+    } catch (e) { go.disabled = false; err.textContent = errText(e); }
+  } }, 'Add comment');
+  return el('div', { class: 'cbox' }, el('h3', {}, 'Add a comment'),
+    el('label', { class: 'chk' }, chase, 'Customer called back and still has no update'),
+    txt, err, el('div', { class: 'foot', style: 'margin-top:8px' }, go));
 }
 const assignSelect = (sel, val) => {
   sel.replaceChildren(el('option', { value: '' }, 'Anyone in the CS team'), ...team.filter(t => t.active || t.id === val).map(t => el('option', { value: t.id }, t.name)));
@@ -398,8 +427,9 @@ $('caseForm').onsubmit = async e => {
 $('teamBtn').onclick = () => { $('teamForm').reset(); $('tErr').textContent = ''; renderTeam(); $('teamDlg').showModal(); };
 function renderTeam() {
   $('teamList').replaceChildren(...(team.length ? team.map(t => el('div', { class: 'member' + (t.active ? '' : ' off') },
-    el('div', {}, t.name, el('div', { class: 'sub' }, t.email || 'No email, so cannot sign in yet')),
+    el('div', {}, t.name + (t.role === 'supervisor' ? ' ⭐ Supervisor' : ''), el('div', { class: 'sub' }, t.email || 'No email, so cannot sign in yet')),
     el('div', {}, !t.email && el('button', { class: 'link', onclick: () => { const m = prompt('Login email for ' + t.name); if (m && m.trim()) saveMember(t.id, { email: m.trim().toLowerCase() }); } }, 'Add email'),
+      t.active && el('button', { class: 'link', onclick: () => saveMember(t.id, { role: t.role === 'supervisor' ? 'cs' : 'supervisor' }) }, t.role === 'supervisor' ? 'Make CS' : 'Make Supervisor'),
       el('button', { class: 'link', onclick: () => saveMember(t.id, { active: !t.active }) }, t.active ? 'Remove' : 'Restore')))) : [el('p', {}, 'No one on the list yet.')]));
 }
 async function saveMember(id, patch) {
