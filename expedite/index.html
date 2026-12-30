@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Expedite Queue</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+:root{
+  --bg:#f0f4f8; --surface:#fff; --sunk:#e8edf3; --line:#d1dae5; --line2:#b8c4d4;
+  --text:#0a1628; --muted:#4a6280; --accent:#0047cc; --on-accent:#fff;
+  --red:#b81414; --red-bg:#fde8e8; --amber:#8a4a00; --amber-bg:#fdf0d8; --green:#006b3c; --green-bg:#dcf3e6; --blue-bg:#e0eafc;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0d1117; --surface:#161c2a; --sunk:#1e2d40; --line:#26364a; --line2:#40536b;
+  --text:#f0f4f8; --muted:#9db0c6; --accent:#7fb0ff; --on-accent:#0a1628;
+  --red:#ff9b9b; --red-bg:#40191d; --amber:#f5c16c; --amber-bg:#3a2a10; --green:#6fdca0; --green-bg:#143424; --blue-bg:#182c4c;
+  color-scheme:dark;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line2);background:var(--surface);border-radius:8px;padding:8px 14px;min-height:40px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.link{border:0;background:none;color:var(--accent);padding:4px 6px;min-height:32px}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0 auto 0 0}
+.who{color:var(--muted);font-size:14px}
+main{max-width:1180px;margin:0 auto;padding:20px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.bar input[type=search]{flex:1 1 200px;max-width:320px;margin-left:auto}
+input,select,textarea{width:100%;background:var(--surface);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;min-height:40px}
+input[readonly]{background:var(--sunk);color:var(--muted)}
+label{display:block;font-size:14px;font-weight:600}
+label>input,label>select,label>textarea{margin-top:4px;font-weight:400}
+label small{font-weight:400;color:var(--muted)}
+.list{display:grid;gap:10px}
+.case{display:grid;grid-template-columns:minmax(210px,1.1fr) minmax(200px,2fr) minmax(170px,1fr) auto;gap:8px 20px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.case.late{border-color:var(--red)}
+.cid{font-weight:700;font-size:16px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
+.reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;font-weight:600;background:var(--sunk);color:var(--muted)}
+.tag.Urgent{background:var(--red-bg);color:var(--red)} .tag.High{background:var(--amber-bg);color:var(--amber)}
+.tag.New{background:var(--blue-bg);color:var(--accent)} .tag.Inprogress{background:var(--amber-bg);color:var(--amber)} .tag.Done{background:var(--green-bg);color:var(--green)}
+.lateText{color:var(--red);font-weight:600}
+.empty{padding:44px 20px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line2);border-radius:10px}
+.empty p{margin:0 0 12px}
+.note{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);margin-bottom:14px}
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:20px}
+dialog::backdrop{background:rgba(5,12,24,.55)}
+dialog h2{margin:0 0 14px;font-size:19px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.full{grid-column:1/-1}
+.foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+.foot .left{margin-right:auto}
+.err{color:var(--red);min-height:1.5em;margin:10px 0 0;font-size:14px}
+dl{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;margin:0 0 14px}
+dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.log{list-style:none;padding:0;margin:6px 0 0}
+.log li{padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+h3{font-size:15px;margin:14px 0 4px}
+.member{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.off{opacity:.6}
+#login{max-width:380px;margin:12vh auto;padding:0 20px}
+#login form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:24px;display:grid;gap:14px}
+#login h1{margin:0;font-size:21px} #login p{margin:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;max-width:calc(100vw - 32px);z-index:5}
+@media (max-width:860px){.case{grid-template-columns:1fr 1fr}.case .mid,.case .acts{grid-column:1/-1}.acts{justify-content:flex-start}}
+@media (max-width:540px){main{padding:14px}.grid,.case{grid-template-columns:1fr}.bar input[type=search]{max-width:none;margin:0}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}header{padding:10px 14px}}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm">
+    <h1>Expedite Queue</h1>
+    <p class="sub">Use the same email and password as CC Dashboard.</p>
+    <label>Email<input id="lEmail" type="email" autocomplete="username" required></label>
+    <label>Password<input id="lPass" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Sign in</button>
+    <p class="err" id="lErr" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Expedite Queue</h1>
+    <span class="who" id="who"></span>
+    <button id="teamBtn" hidden>CS team</button>
+    <button id="outBtn">Sign out</button>
+  </header>
+  <main>
+    <div class="note" id="notice" hidden></div>
+    <div class="bar">
+      <button class="primary" id="newBtn">Expedite a case</button>
+      <div class="tabs" id="tabs" role="group" aria-label="Filter cases"></div>
+      <input type="search" id="q" placeholder="Search case ID, number or name" aria-label="Search">
+    </div>
+    <div class="list" id="list"></div>
+  </main>
+</div>
+
+<dialog id="formDlg" aria-labelledby="formT"><form id="caseForm" novalidate>
+  <h2 id="formT">Expedite a case</h2>
+  <div class="grid">
+    <label>Case ID<input id="fCase" maxlength="60" autocomplete="off" placeholder="IS20261230-1234567"></label>
+    <label>Customer mobile number<input id="fMsisdn" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0123456789"></label>
+    <label>Priority<select id="fPri"><option>Normal</option><option>High</option><option>Urgent</option></select></label>
+    <label>Today's date<input id="fToday" readonly tabindex="-1"></label>
+    <label>Due date<input id="fDue" type="date"></label>
+    <label>Needed by <small>(optional, if a time matters)</small><input id="fNeed" type="datetime-local"></label>
+    <label class="full">Assign to<select id="fAssign"></select></label>
+    <label class="full">Reason for expediting<textarea id="fReason" rows="3" maxlength="2000"></textarea></label>
+  </div>
+  <p class="err" id="fErr" role="alert"></p>
+  <div class="foot"><button type="button" data-close>Close</button><button class="primary" id="fSave">Send to queue</button></div>
+</form></dialog>
+
+<dialog id="viewDlg" aria-labelledby="viewT"><div id="viewBody"></div></dialog>
+
+<dialog id="teamDlg" aria-labelledby="teamT">
+  <h2 id="teamT">CS team</h2>
+  <p class="sub">These names appear under "Assign to". The email must match the person's login so they can pick up cases.</p>
+  <div id="teamList"></div>
+  <form id="teamForm" novalidate>
+    <h3>Add people</h3>
+    <label>One per line: name, email<textarea id="tNames" rows="4" placeholder="Name, name@company.com"></textarea></label>
+    <p class="err" id="tErr" role="alert"></p>
+    <div class="foot"><button type="button" data-close>Close</button><button class="primary">Add to team</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const sb = window.supabase.createClient('https://kqspaqsrykqydbsolcop.supabase.co', 'sb_publishable_6g7q0LGA2N60PbE3XFEaTg_wHcYwGvq',
+  { auth: { storageKey: 'xox-expedite-auth' } }); // own key, so it never disturbs logins in the other apps on this domain
+const $ = id => document.getElementById(id);
+const TZ = 'Asia/Kuala_Lumpur';
+const OPEN = ['New', 'In progress'];
+const RANK = { Urgent: 0, High: 1, Normal: 2 };
+let me = null, team = [], cases = [], tab = 'New', viewing = null, channel = null, timer = null;
+
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === 'class' ? n.className = v : k in n ? n[k] = v : n.setAttribute(k, v);
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+};
+const klDate = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: TZ });
+const fmtDT = v => new Date(v).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const fmtD = v => new Date(v + 'T00:00:00+08:00').toLocaleDateString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' });
+const dueAt = c => Math.min(new Date(c.due_date + 'T23:59:59+08:00').getTime(), c.needed_by ? new Date(c.needed_by).getTime() : Infinity);
+const isOpen = c => OPEN.includes(c.status);
+const isLate = c => isOpen(c) && dueAt(c) < Date.now();
+const memberName = id => (team.find(t => t.id === id) || {}).name;
+const isLead = () => ['admin', 'lead'].includes(me.role);
+const canWork = () => isLead() || me.role === 'cs';
+const errText = e => /fetch|network/i.test(e.message || '') ? 'No connection. Check your internet and try again.' : (e.message || 'Something went wrong. Try again.');
+let toastT; const toast = m => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3500); };
+const must = async p => { const { data, error } = await p; if (error) throw error; return data; };
+
+/* ---------- login ---------- */
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); b.disabled = true; $('lErr').textContent = '';
+  try {
+    await must(sb.auth.signInWithPassword({ email: $('lEmail').value.trim(), password: $('lPass').value }));
+    $('lPass').value = '';
+    await enter();
+  } catch (x) { $('lErr').textContent = /invalid login/i.test(x.message) ? 'Email or password is not right.' : errText(x); }
+  b.disabled = false;
+};
+const leave = async msg => {
+  clearInterval(timer); if (channel) sb.removeChannel(channel); channel = null; me = null; cases = [];
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  await sb.auth.signOut({ scope: 'local' });
+  $('app').hidden = true; $('login').hidden = false; $('lErr').textContent = msg || ''; document.title = 'Expedite Queue';
+};
+$('outBtn').onclick = () => leave();
+
+async function enter() {
+  const info = await must(sb.rpc('exp_me'));
+  if (!info.role) return leave('Your login has no access to this queue. Ask Zed to add you to the CS team list.');
+  me = info;
+  $('login').hidden = true; $('app').hidden = false;
+  $('who').textContent = me.name + ({ admin: ' (Admin)', lead: ' (Lead)', cs: ' (CS team)' }[me.role] || '');
+  $('teamBtn').hidden = me.role !== 'admin';
+  tab = me.role === 'staff' ? 'mine' : 'New';
+  await load();
+  clearInterval(timer); timer = setInterval(() => load().catch(() => {}), 60000);
+  if (channel) sb.removeChannel(channel);
+  channel = sb.channel('expedite').on('postgres_changes', { event: '*', schema: 'public', table: 'expedite_cases' }, () => load().catch(() => {})).subscribe();
+}
+
+/* ---------- data ---------- */
+async function load() {
+  try {
+    const [t, open, closed] = await Promise.all([
+      must(sb.from('expedite_team').select('*').order('name')),
+      must(sb.from('expedite_cases').select('*').in('status', OPEN).order('created_at').limit(1000)),
+      must(sb.from('expedite_cases').select('*').in('status', ['Done', 'Cancelled']).order('closed_at', { ascending: false }).limit(300))
+    ]);
+    if (!me) return;
+    team = t; cases = [...open, ...closed];
+    $('notice').hidden = true;
+  } catch (e) {
+    if (me) { $('notice').textContent = 'Could not refresh the queue. ' + errText(e); $('notice').hidden = false; }
+    throw e;
+  } finally { if (me) render(); }
+}
+
+const TABS = [
+  ['New', 'Waiting', c => c.status === 'New'],
+  ['In progress', 'In progress', c => c.status === 'In progress'],
+  ['mine', 'Mine', c => c.submitted_email === me.email || c.picked_email === me.email || (me.member_id && c.assigned_to === me.member_id)],
+  ['closed', 'Closed', c => !isOpen(c)]
+];
+$('q').oninput = () => render();
+
+function render() {
+  const waiting = cases.filter(TABS[0][2]).length;
+  document.title = (waiting ? '(' + waiting + ') ' : '') + 'Expedite Queue';
+  $('tabs').replaceChildren(...TABS.map(([k, label, f]) => {
+    const n = k === 'closed' ? 0 : cases.filter(c => f(c) && isOpen(c)).length;
+    return el('button', { 'aria-pressed': String(tab === k), onclick: () => { tab = k; render(); } }, label + (n ? ' ' + n : ''));
+  }));
+  const q = $('q').value.trim().toLowerCase();
+  // A search looks across every tab, so a case ID is always found
+  const rows = cases.filter(q
+    ? c => [c.case_id, c.msisdn, c.submitted_name, c.picked_name, memberName(c.assigned_to), c.reason].some(v => (v || '').toLowerCase().includes(q))
+    : TABS.find(t => t[0] === tab)[2]);
+  rows.sort((a, b) => isOpen(b) - isOpen(a) || (isOpen(a)
+    ? isLate(b) - isLate(a) || RANK[a.priority] - RANK[b.priority] || dueAt(a) - dueAt(b)
+    : new Date(b.closed_at) - new Date(a.closed_at)));
+  $('list').replaceChildren(...(rows.length ? rows.map(row) : [el('div', { class: 'empty' },
+    el('p', {}, q ? 'No case matches "' + q + '".' : { New: 'No cases waiting to be picked up.', 'In progress': 'Nothing in progress.', mine: 'You have no cases here yet.', closed: 'No closed cases yet.' }[tab]))]));
+}
+
+const statusName = v => v === 'New' ? 'Waiting' : v;
+const tag = v => el('span', { class: 'tag ' + v.replace(' ', '') }, statusName(v));
+const dueText = c => isLate(c) ? el('div', { class: 'lateText' }, 'Overdue: ' + (c.needed_by && new Date(c.needed_by) <= Date.now() ? fmtDT(c.needed_by) : fmtD(c.due_date)))
+  : el('div', {}, 'Due ' + fmtD(c.due_date), c.needed_by ? el('div', { class: 'sub' }, 'Needed by ' + fmtDT(c.needed_by)) : null);
+const holder = c => c.picked_name ? (isOpen(c) ? 'With ' : 'Handled by ') + c.picked_name : c.assigned_to ? 'Assigned to ' + memberName(c.assigned_to) : isOpen(c) ? 'Not assigned' : '';
+
+function row(c) {
+  return el('div', { class: 'case' + (isLate(c) ? ' late' : '') },
+    el('div', {}, el('div', { class: 'cid' }, c.case_id), tag(c.priority), ' ', tag(c.status)),
+    el('div', { class: 'mid' }, el('div', { class: 'reason' }, c.reason), el('div', { class: 'sub' }, 'From ' + c.submitted_name + ', ' + fmtDT(c.created_at))),
+    el('div', {}, isOpen(c) ? dueText(c) : el('div', {}, 'Closed ' + fmtDT(c.closed_at)), el('div', { class: 'sub' }, holder(c))),
+    el('div', { class: 'acts' },
+      el('button', { onclick: () => view(c.id) }, 'Details'),
+      canWork() && c.status === 'New' && el('button', { class: 'primary', onclick: e => act(e.target, c, 'pickup') }, 'Pick up'),
+      canWork() && c.status === 'In progress' && (isLead() || c.picked_email === me.email) && el('button', { class: 'primary', onclick: () => view(c.id, 'done') }, 'Mark done')));
+}
+
+const DONE_MSG = { pickup: 'Picked up. It is now with you.', release: 'Put back in the queue.', done: 'Marked done.', cancel: 'Request cancelled.', reopen: 'Reopened.', assign: 'Assignment saved.' };
+async function act(btn, c, action, extra = {}, errBox) {
+  btn.disabled = true;
+  try {
+    await must(sb.rpc('exp_action', { p_id: c.id, p_action: action, p_note: extra.note || null, p_assign: extra.assign || null }));
+    if (action === 'assign') { await load(); await view(c.id); } else { $('viewDlg').close(); await load(); }
+    toast(DONE_MSG[action]);
+  } catch (e) {
+    btn.disabled = false;
+    errBox ? errBox.textContent = errText(e) : toast(errText(e));
+    load().catch(() => {});
+  }
+}
+
+/* ---------- case details ---------- */
+async function view(id, mode) {
+  const c = cases.find(x => x.id === id); if (!c) return;
+  viewing = id;
+  const err = el('p', { class: 'err', role: 'alert' });
+  const logBox = el('ul', { class: 'log' }, el('li', {}, 'Loading…'));
+  const note = el('textarea', { rows: 3, maxLength: 2000 });
+  const foot = el('div', { class: 'foot' });
+  const btn = (label, action, cls, extra = () => ({})) => el('button', { class: cls || '', onclick: e => act(e.target, c, action, extra(), err) }, label);
+  const facts = [['Status', statusName(c.status)], ['Priority', c.priority], ['Mobile number', c.msisdn], ['Reason', c.reason], ['Submitted', c.submitted_name + ', ' + fmtDT(c.created_at)],
+    ['Due date', fmtD(c.due_date)], c.needed_by && ['Needed by', fmtDT(c.needed_by)], c.assigned_to && ['Assigned to', memberName(c.assigned_to)],
+    c.picked_name && ['Picked up by', c.picked_name + ', ' + fmtDT(c.picked_at)], c.closing_note && ['Closing note', c.closing_note]].filter(Boolean);
+  const mine = c.submitted_email === me.email, holds = isLead() || c.picked_email === me.email;
+  let form = null;
+  if (mode === 'done' || mode === 'cancel') {
+    form = el('label', {}, mode === 'done' ? 'What was done?' : 'Why is this cancelled? (optional)', note);
+    foot.append(el('button', { onclick: () => view(id) }, 'Back'), btn(mode === 'done' ? 'Mark done' : 'Cancel request', mode, 'primary', () => ({ note: note.value })));
+  } else {
+    if (isOpen(c) && (mine || isLead())) foot.append(el('button', { class: 'left', onclick: () => view(id, 'cancel') }, 'Cancel request'));
+    foot.append(el('button', { onclick: () => $('viewDlg').close() }, 'Close'));
+    if (canWork()) {
+      if (c.status === 'New') {
+        const sel = assignSelect(el('select'), c.assigned_to);
+        sel.onchange = () => act(sel, c, 'assign', { assign: +sel.value || null }, err);
+        form = el('label', {}, 'Assign to', sel);
+        foot.append(btn('Pick up', 'pickup', 'primary'));
+      } else if (c.status === 'In progress' && holds) foot.append(btn('Put back in queue', 'release'), el('button', { class: 'primary', onclick: () => view(id, 'done') }, 'Mark done'));
+      else if (!isOpen(c)) foot.append(btn('Reopen', 'reopen'));
+    }
+  }
+  $('viewBody').replaceChildren(el('h2', { id: 'viewT' }, c.case_id),
+    el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), form || '', err, foot, el('h3', {}, 'History'), logBox);
+  if (!$('viewDlg').open) $('viewDlg').showModal();
+  if (mode) note.focus();
+  try {
+    const log = await must(sb.from('expedite_log').select('*').eq('expedite_id', id).order('at', { ascending: false }));
+    if (viewing === id) logBox.replaceChildren(...log.map(l => el('li', {}, l.action + ' by ' + l.by_name + ', ' + fmtDT(l.at), l.note ? el('div', { class: 'sub' }, l.note) : null)));
+  } catch (e) { logBox.replaceChildren(el('li', {}, 'History could not load.')); }
+}
+const assignSelect = (sel, val) => {
+  sel.replaceChildren(el('option', { value: '' }, 'Anyone in the CS team'), ...team.filter(t => t.active || t.id === val).map(t => el('option', { value: t.id }, t.name)));
+  sel.value = val || ''; return sel;
+};
+
+/* ---------- submit ---------- */
+$('newBtn').onclick = () => {
+  $('caseForm').reset(); $('fErr').textContent = '';
+  const today = klDate();
+  $('fToday').value = fmtD(today); $('fDue').min = today; $('fDue').value = today; $('fNeed').min = today + 'T00:00';
+  assignSelect($('fAssign'));
+  $('formDlg').showModal(); $('fCase').focus();
+};
+$('caseForm').onsubmit = async e => {
+  e.preventDefault();
+  const caseId = $('fCase').value.replace(/\s/g, '').toUpperCase(), num = $('fMsisdn').value.replace(/[\s-]/g, ''), need = $('fNeed').value;
+  const bad = (id, m) => { $('fErr').textContent = m; $(id).focus(); };
+  if (caseId.length < 3) return bad('fCase', 'Enter the case ID.');
+  if (!/^\+?\d{8,15}$/.test(num)) return bad('fMsisdn', 'Enter a valid mobile number, for example 0123456789.');
+  if (!$('fDue').value || $('fDue').value < klDate()) return bad('fDue', 'Choose a due date from today onwards.');
+  if (need && new Date(need + ':00+08:00') < Date.now()) return bad('fNeed', 'The needed-by time has already passed.');
+  if ($('fReason').value.trim().length < 3) return bad('fReason', 'Enter the reason for expediting.');
+  $('fSave').disabled = true; $('fErr').textContent = '';
+  try {
+    await must(sb.rpc('exp_submit', { p_case_id: caseId, p_msisdn: num, p_priority: $('fPri').value, p_reason: $('fReason').value.trim(),
+      p_due: $('fDue').value, p_needed: need ? need + ':00+08:00' : null, p_assign: +$('fAssign').value || null }));
+    $('formDlg').close(); toast(caseId + ' sent to the queue.');
+    load().catch(() => {});
+  } catch (x) { $('fErr').textContent = errText(x); }
+  $('fSave').disabled = false;
+};
+
+/* ---------- CS team list (admin) ---------- */
+$('teamBtn').onclick = () => { $('teamForm').reset(); $('tErr').textContent = ''; renderTeam(); $('teamDlg').showModal(); };
+function renderTeam() {
+  $('teamList').replaceChildren(...(team.length ? team.map(t => el('div', { class: 'member' + (t.active ? '' : ' off') },
+    el('div', {}, t.name, el('div', { class: 'sub' }, t.email || 'No email, so cannot sign in yet')),
+    el('div', {}, !t.email && el('button', { class: 'link', onclick: () => { const m = prompt('Login email for ' + t.name); if (m && m.trim()) saveMember(t.id, { email: m.trim().toLowerCase() }); } }, 'Add email'),
+      el('button', { class: 'link', onclick: () => saveMember(t.id, { active: !t.active }) }, t.active ? 'Remove' : 'Restore')))) : [el('p', {}, 'No one on the list yet.')]));
+}
+async function saveMember(id, patch) {
+  try { await must(sb.from('expedite_team').update(patch).eq('id', id).select()); await load(); renderTeam(); } catch (e) { $('tErr').textContent = teamErr(e); }
+}
+const teamErr = e => e.code === '23505' ? 'One of these emails is already on the list.' : errText(e);
+$('teamForm').onsubmit = async e => {
+  e.preventDefault();
+  const rows = $('tNames').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const email = (l.match(/[^\s,;<>]+@[^\s,;<>]+/) || [])[0];
+    return { name: l.replace(email || '', '').replace(/[,;<>\t]+/g, ' ').trim(), email: email ? email.toLowerCase() : null };
+  });
+  if (!rows.length || rows.some(r => !r.name)) { $('tErr').textContent = 'Each line needs a name.'; return; }
+  $('tErr').textContent = '';
+  try { await must(sb.from('expedite_team').insert(rows).select()); $('tNames').value = ''; await load(); renderTeam(); toast('Team list updated.'); } catch (x) { $('tErr').textContent = teamErr(x); }
+};
+
+document.addEventListener('click', e => { if (e.target.matches('[data-close]')) e.target.closest('dialog').close(); });
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { $('login').hidden = false; return; }
+  try { await enter(); } catch (e) { if (!me) { $('login').hidden = false; $('lErr').textContent = errText(e); } }
+})();
+</script>
+</body>
+</html>
