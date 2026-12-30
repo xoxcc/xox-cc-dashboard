@@ -103,6 +103,7 @@ h3{font-size:13px;margin:14px 0 4px}
 .off{opacity:.6}
 .chk{display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text2);font-weight:400;margin:8px 0}
 .chk input{width:auto;min-height:0;margin:0}
+.tag.Type{background:var(--bg5);color:var(--text2)}
 .tag.Chased{background:var(--amber-bg);color:var(--amber)}
 .cbox{border:1px solid var(--border);border-radius:10px;padding:12px;margin:0 0 14px;background:var(--bg3)}
 .cbox h3{margin:0 0 6px}
@@ -155,6 +156,7 @@ h3{font-size:13px;margin:14px 0 4px}
   <div class="grid">
     <label>Case ID<input id="fCase" maxlength="60" autocomplete="off" placeholder="IS20261230-1234567"></label>
     <label>Customer mobile number<input id="fMsisdn" inputmode="tel" maxlength="20" autocomplete="off" placeholder="0123456789"></label>
+    <label>Type of request<select id="fType"><option value="">Select type…</option><option>Reinstatement</option><option>Complaint</option><option>Refund</option><option>Others</option></select></label>
     <label>Priority<select id="fPri"><option>Normal</option><option>High</option><option>Urgent</option></select></label>
     <label>Today's date<input id="fToday" readonly tabindex="-1"></label>
     <label>Due date<input id="fDue" type="date"></label>
@@ -288,7 +290,7 @@ function render() {
   const q = $('q').value.trim().toLowerCase();
   // A search looks across every tab, so a case ID is always found
   const rows = cases.filter(q
-    ? c => [c.case_id, c.msisdn, c.submitted_name, c.picked_name, memberName(c.assigned_to), c.reason].some(v => (v || '').toLowerCase().includes(q))
+    ? c => [c.case_id, c.msisdn, c.request_type, c.submitted_name, c.picked_name, memberName(c.assigned_to), c.reason].some(v => (v || '').toLowerCase().includes(q))
     : TABS.find(t => t[0] === tab)[2]);
   rows.sort((a, b) => isOpen(b) - isOpen(a) || (isOpen(a)
     ? isLate(b) - isLate(a) || RANK[a.priority] - RANK[b.priority] || dueAt(a) - dueAt(b)
@@ -305,7 +307,7 @@ const holder = c => c.picked_name ? (isOpen(c) ? 'With ' : 'Handled by ') + c.pi
 
 function row(c) {
   return el('div', { class: 'case' + (isLate(c) ? ' late' : '') },
-    el('div', {}, el('div', { class: 'cid' }, c.case_id), tag(c.priority), ' ', tag(c.status), c.chase_count > 0 && ' ', c.chase_count > 0 && el('span', { class: 'tag Chased', title: 'Customer called back and still has no update. Last: ' + fmtDT(c.last_chase_at) }, 'Chased ×' + c.chase_count)),
+    el('div', {}, el('div', { class: 'cid' }, c.case_id), el('span', { class: 'tag Type' }, c.request_type || 'Others'), ' ', tag(c.priority), ' ', tag(c.status), c.chase_count > 0 && ' ', c.chase_count > 0 && el('span', { class: 'tag Chased', title: 'Customer called back and still has no update. Last: ' + fmtDT(c.last_chase_at) }, 'Chased ×' + c.chase_count)),
     el('div', { class: 'mid' }, el('div', { class: 'reason' }, c.reason), el('div', { class: 'sub' }, 'From ' + c.submitted_name + ', ' + fmtDT(c.created_at) + (c.comment_count ? ' · 💬 ' + c.comment_count : ''))),
     el('div', {}, isOpen(c) ? dueText(c) : el('div', {}, 'Closed ' + fmtDT(c.closed_at)), el('div', { class: 'sub' }, holder(c))),
     el('div', { class: 'acts' },
@@ -337,7 +339,7 @@ async function view(id, mode) {
   const note = el('textarea', { rows: 3, maxLength: 2000 });
   const foot = el('div', { class: 'foot' });
   const btn = (label, action, cls, extra = () => ({})) => el('button', { class: cls || '', onclick: e => act(e.target, c, action, extra(), err) }, label);
-  const facts = [['Status', statusName(c.status)], ['Priority', c.priority], ['Mobile number', c.msisdn], ['Reason', c.reason], ['Submitted', c.submitted_name + ', ' + fmtDT(c.created_at)],
+  const facts = [['Status', statusName(c.status)], ['Type', c.request_type || 'Others'], ['Priority', c.priority], ['Mobile number', c.msisdn], ['Reason', c.reason], ['Submitted', c.submitted_name + ', ' + fmtDT(c.created_at)],
     ['Due date', fmtD(c.due_date)], c.needed_by && ['Needed by', fmtDT(c.needed_by)], c.assigned_to && ['Assigned to', memberName(c.assigned_to)],
     c.picked_name && ['Picked up by', c.picked_name + ', ' + fmtDT(c.picked_at)], c.closing_note && ['Closing note', c.closing_note]].filter(Boolean);
   const mine = c.submitted_email === me.email, holds = isLead() || c.picked_email === me.email;
@@ -409,13 +411,14 @@ $('caseForm').onsubmit = async e => {
   const caseId = $('fCase').value.replace(/\s/g, '').toUpperCase(), num = $('fMsisdn').value.replace(/[\s-]/g, ''), need = $('fNeed').value;
   const bad = (id, m) => { $('fErr').textContent = m; $(id).focus(); };
   if (caseId.length < 3) return bad('fCase', 'Enter the case ID.');
+  if (!$('fType').value) return bad('fType', 'Choose the type of request.');
   if (!/^\+?\d{8,15}$/.test(num)) return bad('fMsisdn', 'Enter a valid mobile number, for example 0123456789.');
   if (!$('fDue').value || $('fDue').value < klDate()) return bad('fDue', 'Choose a due date from today onwards.');
   if (need && new Date(need + ':00+08:00') < Date.now()) return bad('fNeed', 'The needed-by time has already passed.');
   if ($('fReason').value.trim().length < 3) return bad('fReason', 'Enter the reason for expediting.');
   $('fSave').disabled = true; $('fErr').textContent = '';
   try {
-    await must(sb.rpc('exp_submit', { p_case_id: caseId, p_msisdn: num, p_priority: $('fPri').value, p_reason: $('fReason').value.trim(),
+    await must(sb.rpc('exp_submit', { p_case_id: caseId, p_msisdn: num, p_priority: $('fPri').value, p_type: $('fType').value, p_reason: $('fReason').value.trim(),
       p_due: $('fDue').value, p_needed: need ? need + ':00+08:00' : null, p_assign: +$('fAssign').value || null }));
     $('formDlg').close(); toast(caseId + ' sent to the queue.');
     load().catch(() => {});
