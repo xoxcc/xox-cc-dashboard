@@ -136,12 +136,14 @@ h3{font-size:13px;margin:14px 0 4px}
     <div class="topbar-right">
       <span class="pill" id="who"></span>
       <button id="teamBtn" hidden><i class="ti ti-users"></i> CS team</button>
+      <button id="pwBtn" title="Change your password"><i class="ti ti-key"></i> Change password</button>
       <button id="themeBtn" title="Toggle dark/light mode"><i class="ti ti-sun" id="themeIcon"></i></button>
       <button id="outBtn"><i class="ti ti-logout"></i> Sign out</button>
     </div>
   </div>
   <main>
     <div class="note" id="notice" hidden></div>
+    <div class="note" id="pwNudge" hidden>Please change the temporary password you were given. <button class="link" id="pwNudgeBtn">Change it now</button></div>
     <div class="bar">
       <button class="primary" id="newBtn"><i class="ti ti-plus"></i> Expedite a case</button>
       <div class="tabs" id="tabs" role="group" aria-label="Filter cases"></div>
@@ -166,6 +168,17 @@ h3{font-size:13px;margin:14px 0 4px}
   </div>
   <p class="err" id="fErr" role="alert"></p>
   <div class="foot"><button type="button" data-close>Close</button><button class="primary" id="fSave">Send to queue</button></div>
+</form></dialog>
+
+<dialog id="pwDlg" aria-labelledby="pwT"><form id="pwForm" novalidate>
+  <h2 id="pwT">Change password</h2>
+  <div class="grid">
+    <label class="full">Current password<input id="pwCur" type="password" autocomplete="current-password"></label>
+    <label class="full">New password <small>(at least 8 characters)</small><input id="pwNew" type="password" autocomplete="new-password"></label>
+    <label class="full">Confirm new password<input id="pwNew2" type="password" autocomplete="new-password"></label>
+  </div>
+  <p class="err" id="pwErr" role="alert"></p>
+  <div class="foot"><button type="button" data-close>Cancel</button><button class="primary" id="pwSave">Save password</button></div>
 </form></dialog>
 
 <dialog id="viewDlg" aria-labelledby="viewT"><div id="viewBody"></div></dialog>
@@ -222,6 +235,29 @@ $('themeBtn').onclick = () => {
 };
 syncTheme();
 
+
+/* ---------- change password (same rules as CC Schedule) ---------- */
+$('pwBtn').onclick = $('pwNudgeBtn').onclick = () => { $('pwForm').reset(); $('pwErr').textContent = ''; $('pwDlg').showModal(); $('pwCur').focus(); };
+$('pwForm').onsubmit = async e => {
+  e.preventDefault();
+  const cur = $('pwCur').value, nw = $('pwNew').value, nw2 = $('pwNew2').value, bad = (id, m) => { $('pwErr').textContent = m; $(id).focus(); };
+  if (!cur) return bad('pwCur', 'Enter your current password.');
+  if (nw.length < 8) return bad('pwNew', 'New password must be at least 8 characters.');
+  if (nw !== nw2) return bad('pwNew2', 'The two new passwords do not match.');
+  if (nw === cur) return bad('pwNew', 'The new password must be different from the current one.');
+  $('pwSave').disabled = true; $('pwErr').textContent = 'Checking…';
+  try {
+    const { error: vErr } = await sb.auth.signInWithPassword({ email: me.email, password: cur });
+    if (vErr) return bad('pwCur', 'Current password is incorrect.');
+    await must(sb.auth.updateUser({ password: nw, data: { temp_password: false, pw_changed: true } }));
+    $('pwDlg').close(); $('pwNudge').hidden = true; toast('Password changed. Use the new password next time you sign in.');
+  } catch (x) { $('pwErr').textContent = errText(x); }
+  $('pwSave').disabled = false;
+};
+async function pwNudge() {
+  try { const { data } = await sb.auth.getUser(); $('pwNudge').hidden = !(['cs', 'supervisor'].includes(me.role) && !(data.user && data.user.user_metadata && data.user.user_metadata.pw_changed)); } catch (e) {}
+}
+
 /* ---------- login ---------- */
 $('loginForm').onsubmit = async e => {
   e.preventDefault();
@@ -249,7 +285,7 @@ async function enter() {
   $('who').textContent = me.name + ({ admin: ' (Admin)', lead: ' (Lead)', supervisor: ' (Supervisor)', cs: ' (CS team)' }[me.role] || '');
   $('teamBtn').hidden = me.role !== 'admin';
   tab = me.role === 'staff' ? 'mine' : 'New';
-  await load();
+  await load(); pwNudge();
   clearInterval(timer); timer = setInterval(() => load().catch(() => {}), 60000);
   if (channel) sb.removeChannel(channel);
   channel = sb.channel('expedite').on('postgres_changes', { event: '*', schema: 'public', table: 'expedite_cases' }, () => load().catch(() => {})).subscribe();
