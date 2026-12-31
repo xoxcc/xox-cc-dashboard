@@ -9253,6 +9253,7 @@ async function saveLivechatToSupabase(onlyDays){
 }
 
 async function loadLivechatFromSupabase(){
+  lcCsatLoad();
   try{
     var r=await fetch(SUPABASE_URL+'/rest/v1/cc_livechat?select=day,data&order=day.asc',{
       headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}
@@ -9747,6 +9748,81 @@ function lcScCsv(){
   var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='livechat_scorecard.csv'; a.click();
 }
 
+/* ══ LIVECHAT CSAT ══════════════════════════════════════════════════════
+   Import of the EngageLab "CSAT report" export. Customer name / phone / email are NOT stored. */
+var lcCsat={};   // 'YYYY-MM-DD' -> [[HH:MM, agent, rating1-5, feedback, conversationId]]
+var LC_CONV_URL='https://www.engagelab.com/console/livedesk/#/livedesk/6aa3cfbfb4a19d1d1ebd9dc9/17906000004647/conversations/';
+var LC_RATING={'very satisfied':5,'satisfied':4,'neutral':3,'dissatisfied':2,'very dissatisfied':1};
+async function lcCsatLoad(){
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/cc_livechat_csat?select=day,data&order=day.asc',{headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_AUTH_TOKEN}});
+    if(!r.ok) return;
+    var rows=await r.json(); if(!Array.isArray(rows)) return;
+    lcCsat={}; rows.forEach(function(x){ if(Array.isArray(x.data)) lcCsat[x.day]=x.data; });
+    var lt=document.getElementById('content-livechat');
+    if(lt&&lt.classList.contains('active')) lcCsatRender();
+  }catch(e){ console.warn('Livechat CSAT load failed:',e.message); }
+}
+async function lcCsatImport(inp){
+  var f=inp.files&&inp.files[0]; if(!f) return;
+  var st=document.getElementById('lcCsatStatus'); if(st) st.textContent='Reading…';
+  try{
+    var wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    var rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+    var days={}, n=0;
+    rows.forEach(function(r){
+      var rt=String(r['Rating']||'').replace(/[^A-Za-z ]/g,'').trim().toLowerCase(), sc=LC_RATING[rt];
+      var at=r['Rated at']; if(!sc||!at) return;
+      var t=Date.parse(String(at)); if(isNaN(t)) return;
+      var d=new Date(t+8*3600*1000), iso=d.toISOString();
+      var name=String(r['Agent Name']||'').replace(/\s*\([^)]*\)\s*$/,'').replace(/\s+/g,' ').trim();
+      var fb=String(r['Feedback']||'').trim().replace(/\d[\d\s\-+]{6,}\d/g,'[no.]').replace(/\S+@\S+/g,'[email]').slice(0,300);
+      var cid=String(r['Link to the Conversation']||'').replace(/\/+$/,'').split('/').pop();
+      (days[iso.slice(0,10)]=days[iso.slice(0,10)]||[]).push([iso.slice(11,16),name,sc,fb,cid]); n++;
+    });
+    var keys=Object.keys(days).sort(); if(!keys.length) throw new Error('No CSAT rows found (expected columns: Agent Name, Rating, Feedback, Rated at)');
+    var h=sbHeaders(true); h['Prefer']='resolution=merge-duplicates,return=minimal';
+    var res=await fetch(SUPABASE_URL+'/rest/v1/cc_livechat_csat?on_conflict=day',{method:'POST',headers:h,body:JSON.stringify(keys.map(function(k){return {day:k,data:days[k]};}))});
+    if(!res.ok) throw new Error('Save failed ('+res.status+') — only editors can import');
+    await lcCsatLoad();
+    if(st) st.textContent='Imported '+n+' ratings, '+keys[0]+' to '+keys[keys.length-1];
+  }catch(e){ if(st) st.textContent=''; alert('CSAT import failed: '+e.message); }
+  inp.value='';
+}
+function lcCsatRender(){
+  var box=document.getElementById('lcCsatBox'); if(!box) return;
+  var sel=document.getElementById('lcDaySel'), day=sel?sel.value:'';
+  var days=lcScDays(day);
+  var recs=[]; days.forEach(function(d){ (lcCsat[d]||[]).forEach(function(r){ recs.push({d:d,t:r[0],a:r[1],s:r[2],f:r[3],id:r[4]}); }); });
+  if(!Object.keys(lcCsat).length){ box.innerHTML='<div style="color:var(--text3);font-size:12px;">No Livechat CSAT imported yet. Use "Import Livechat CSAT" and pick the EngageLab CSAT report (.xlsx).</div>'; return; }
+  if(!recs.length){ box.innerHTML='<div style="color:var(--text3);font-size:12px;">No CSAT ratings in this period (CSAT loaded: '+Object.keys(lcCsat).sort()[0]+' to '+Object.keys(lcCsat).sort().slice(-1)[0]+').</div>'; return; }
+  function stat(list){ var n=list.length, sat=list.filter(function(x){return x.s>=4;}).length, dis=list.filter(function(x){return x.s<=2;}).length, sum=list.reduce(function(a,x){return a+x.s;},0); return {n:n,sat:n?sat/n*100:null,avg:n?sum/n:null,dis:dis,vd:list.filter(function(x){return x.s===1;}).length}; }
+  var tot=stat(recs), dist=[5,4,3,2,1].map(function(k){ return recs.filter(function(x){return x.s===k;}).length; });
+  var labels=['😍 Very satisfied','🙂 Satisfied','😐 Neutral','🙁 Dissatisfied','😠 Very dissatisfied'], cols=['#22c55e','#86efac','#94a3b8','#fb923c','#ef4444'];
+  var bar='<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin:8px 0 6px;">'+dist.map(function(v,i){ return v?'<div title="'+labels[i]+': '+v+'" style="width:'+(v/tot.n*100)+'%;background:'+cols[i]+';"></div>':''; }).join('')+'</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--text2);">'+dist.map(function(v,i){ return '<span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+cols[i]+';margin-right:4px;"></span>'+labels[i].slice(3)+' <b style="color:var(--text);">'+v+'</b> ('+(v/tot.n*100).toFixed(0)+'%)</span>'; }).join('')+'</div>';
+  var kpi=function(l,v,c){ return '<div style="background:var(--bg);border:1px solid var(--border2);border-radius:8px;padding:10px 14px;min-width:120px;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">'+l+'</div><div style="font-size:22px;font-weight:700;color:'+c+';">'+v+'</div></div>'; };
+  // handled chats per agent in the period (for response rate)
+  var handled={};
+  days.forEach(function(d){ (livechatData[d]||[]).forEach(function(c){ if(!c.agent||c.totalMessages===0||c.resolutionType==='ai'||c.resolutionType==='unresolved') return; var st=_slaMatchStaff(c.agent), k=st?st[0]:c.agent; handled[k]=(handled[k]||0)+1; }); });
+  var by={};
+  recs.forEach(function(x){ var st=x.a?_slaMatchStaff(x.a):null, k=x.a?(st?st[0]:x.a):'(no agent / AI)'; (by[k]=by[k]||[]).push(x); });
+  var th='padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--text3);text-align:right;', td='padding:7px 10px;text-align:right;color:var(--text);';
+  var rowsA=Object.keys(by).map(function(k){ var s=stat(by[k]); s.k=k; s.h=handled[k]||0; return s; }).sort(function(a,b){return b.n-a.n;});
+  var tb=rowsA.map(function(s){
+    var short=s.k.indexOf('(')===0?s.k:_slaShortName(s.k), rr=s.h?(s.n/s.h*100):null;
+    return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:7px 10px;font-weight:600;color:var(--text);">'+lcEsc(short)+'</td><td style="'+td+'">'+s.n+'</td><td style="'+td+'color:'+(s.sat>=80?'#4ade80':s.sat>=60?'#fb923c':'#f87171')+';">'+s.sat.toFixed(0)+'%</td><td style="'+td+'">'+s.avg.toFixed(2)+'</td><td style="'+td+'color:#f87171;">'+s.dis+'</td><td style="'+td+'color:var(--text3);">'+(s.h?s.h:'—')+'</td><td style="'+td+'color:var(--text3);">'+(rr==null?'—':rr.toFixed(0)+'%')+'</td></tr>';
+  }).join('');
+  var low=recs.filter(function(x){return x.s<=2;}).sort(function(a,b){return (b.d+b.t)<(a.d+a.t)?-1:1;}).slice(0,40);
+  var lowH=low.length?'<div style="margin-top:14px;font-size:12px;font-weight:700;color:var(--text);">Low ratings to review <span style="font-weight:400;color:var(--text3);">· '+tot.dis+' rated 1–2'+(tot.dis>low.length?' (latest '+low.length+' shown)':'')+'</span></div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><thead><tr style="border-bottom:2px solid var(--border2);"><th style="'+th+'text-align:left;">When</th><th style="'+th+'text-align:left;">Agent</th><th style="'+th+'">Rating</th><th style="'+th+'text-align:left;">Feedback</th><th style="'+th+'">Chat</th></tr></thead><tbody>'+low.map(function(x){
+    var st=x.a?_slaMatchStaff(x.a):null, nm=x.a?_slaShortName(st?st[0]:x.a):'(no agent / AI)';
+    return '<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px;color:var(--text3);white-space:nowrap;">'+x.d.slice(5)+' '+x.t+'</td><td style="padding:6px 10px;color:var(--text);">'+lcEsc(nm)+'</td><td style="padding:6px 10px;text-align:right;color:#f87171;">'+x.s+'</td><td style="padding:6px 10px;color:var(--text2);">'+lcEsc(x.f||'—')+'</td><td style="padding:6px 10px;text-align:right;">'+(x.id?'<a href="'+LC_CONV_URL+lcEsc(x.id)+'" target="_blank" rel="noopener" style="color:#60a5fa;">open</a>':'')+'</td></tr>';
+  }).join('')+'</tbody></table></div>':'';
+  box.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:10px;">'+kpi('Ratings',tot.n,'var(--text)')+kpi('CSAT (4–5)',tot.sat.toFixed(1)+'%',tot.sat>=80?'#4ade80':tot.sat>=60?'#fb923c':'#f87171')+kpi('Avg score (1–5)',tot.avg.toFixed(2),'#60a5fa')+kpi('Rated 1–2',tot.dis,'#f87171')+'</div>'+bar+
+    '<div style="margin-top:14px;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid var(--border2);"><th style="'+th+'text-align:left;">Agent</th><th style="'+th+'">Ratings</th><th style="'+th+'">CSAT %</th><th style="'+th+'">Avg</th><th style="'+th+'">Rated 1–2</th><th style="'+th+'" title="Human/collab chats handled by the agent in the period">Chats handled</th><th style="'+th+'" title="Ratings ÷ chats handled">Rating rate</th></tr></thead><tbody>'+tb+'</tbody></table></div>'+lowH+
+    '<div style="font-size:10px;color:var(--text3);margin-top:8px;">CSAT % = ratings of Satisfied or Very satisfied ÷ all ratings. Score: Very satisfied 5 … Very dissatisfied 1. Ratings are matched to the day they were given; customer names, phone numbers and emails are not stored.</div>';
+}
+
 function renderLivechat(){
   var sel=document.getElementById('lcDaySel');
   var day=sel?sel.value:'';
@@ -9870,6 +9946,7 @@ function renderLivechat(){
   if(!sortedAgents.length) ab.innerHTML='<tr><td colspan="11" style="padding:18px;text-align:center;color:var(--text3);">No conversations match the current filters.</td></tr>';
 
   try{ lcScorecardRender(day); }catch(e){ console.warn("scorecard",e); }
+  try{ lcCsatRender(); }catch(e){ console.warn("lc csat",e); }
   // Volume by Hour — full breakdown per hour
   var hb=document.getElementById('lcHourBody');
   hb.innerHTML='';
@@ -10856,6 +10933,16 @@ checkSession();
     <div style="font-size:10px;color:var(--text3);margin-top:8px;">Empty = chats with 0 messages. The export labels these "human", but they are counted under Empty only, not Human.</div>
   </div>
 
+  <!-- Livechat CSAT -->
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-mood-smile" style="margin-right:5px;"></i>Livechat CSAT</div>
+      <button class="btn" onclick="document.getElementById('lcCsatFile').click()" style="font-size:11px;padding:4px 10px;cursor:pointer;"><i class="ti ti-upload" style="margin-right:4px;"></i>Import Livechat CSAT</button>
+      <input type="file" id="lcCsatFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="lcCsatImport(this)">
+      <span id="lcCsatStatus" style="font-size:11px;color:var(--text3);"></span>
+    </div>
+    <div id="lcCsatBox" style="margin-top:10px;"></div>
+  </div>
   <!-- Agent Scorecard -->
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;">
     <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;"><i class="ti ti-trophy" style="margin-right:5px;"></i>Livechat Agent Scorecard</div>
